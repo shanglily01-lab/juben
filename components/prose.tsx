@@ -1,7 +1,8 @@
 import { Children, isValidElement, type ReactNode } from "react";
+import type { Components } from "react-markdown";
 
-export function SceneImage({ src, alt }: { src?: string; alt?: string }) {
-  if (!src) return null;
+export function SceneImage({ src, alt }: { src?: string | Blob; alt?: string }) {
+  if (typeof src !== "string" || !src) return null;
   return (
     <figure className="scene-plate">
       <img src={src} alt={alt || ""} />
@@ -31,4 +32,4 @@ export const proseMarkdownComponents = {
     ) : (
       <>{children}</>
     ),
-};
+} satisfies Components;
