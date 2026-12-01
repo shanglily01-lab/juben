@@ -1005,7 +1005,7 @@ button.buyout-done,
   overflow: visible;
 }
 .book-prose .scene-plate {
-  width: min(100%, 420px);
+  width: min(100%, 560px);
   margin: 0.35em auto 0.45em;
 }
 .book-prose .scene-plate img {
@@ -1099,7 +1099,7 @@ button.buyout-done,
   .book-page { height: auto; }
   .book-text { padding: 16px 12px 8px 12px; }
   .book-prose { font-size: 0.95rem; line-height: 1.8; }
-  .book-prose .scene-plate { width: min(100%, 360px); }
+  .book-prose .scene-plate { width: 100%; }
   .book-turn { grid-template-columns: 1fr; }
   .book-turn .btn,
   .book-turn > a.btn,
