@@ -7,6 +7,7 @@ import {
   createReviewCover,
   ensureSvgCover,
   generateSceneImage,
+  getLastCoverError,
   hasAiCoverConfig,
   hasManualCover,
 } from "@/lib/cover";
@@ -18,6 +19,14 @@ import type { Review } from "@/lib/types";
 
 function plateDir(workId: number) {
   return path.join(dataDir(), "plates", String(workId));
+}
+
+function explainImageError(raw: string) {
+  const text = raw.replace(/\s+/g, " ").trim();
+  if (/location is not supported/i.test(text)) {
+    return "Google 拒绝了这台服务器所在地区，出图接口没有受理。";
+  }
+  return text.slice(0, 140);
 }
 
 function hasRasterCover(workId: number) {
@@ -67,7 +76,14 @@ export async function runWorkReview(workId: number) {
     } else {
       await createReviewCover(coverInput);
       cover = hasRasterCover(work.id) ? "ai" : "template";
-      notes.push(cover === "ai" ? "封面已按正文生成。" : "封面出图没有返回，暂用模板。");
+      const coverError = getLastCoverError();
+      notes.push(
+        cover === "ai"
+          ? "封面已按正文生成。"
+          : coverError
+            ? `封面没有生成：${explainImageError(coverError)} 已改用模板。`
+            : "封面出图没有返回，暂用模板。",
+      );
     }
   } catch (error) {
     console.error("[review] cover failed", workId, error instanceof Error ? error.message : error);
@@ -107,7 +123,14 @@ export async function runWorkReview(workId: number) {
           wordCount: countWords(content),
         });
       }
-      notes.push(plates > 0 ? `已按正文插入 ${plates} 张插图。` : "插图接口没有返回图片。");
+      const plateError = getLastCoverError();
+      notes.push(
+        plates > 0
+          ? `已按正文插入 ${plates} 张插图。`
+          : plateError
+            ? `插图没有生成：${explainImageError(plateError)}`
+            : "插图接口没有返回图片。",
+      );
     }
   } catch (error) {
     console.error("[review] plates failed", workId, error instanceof Error ? error.message : error);

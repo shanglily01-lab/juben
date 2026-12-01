@@ -218,8 +218,13 @@ export function promptFor(input: CoverInput) {
     .join(" ");
 }
 
+function muapiKey() {
+  return process.env.MUAPI_API_KEY?.trim() || "";
+}
+
 /** 是否已配置 AI 出图（上传后自动生成封面依赖此项）。 */
 export function hasAiCoverConfig() {
+  if (muapiKey()) return true;
   const { apiKey, model } = imageConfig();
   return Boolean(apiKey && model);
 }
@@ -271,6 +276,7 @@ type GeminiPart = {
 };
 
 let lastCoverError = "";
+let geminiLocationBlocked = false;
 
 export function getLastCoverError() {
   return lastCoverError;
@@ -334,6 +340,10 @@ async function requestGeminiImage(apiKey: string, model: string, prompt: string,
     const raw = await response.text();
     if (!response.ok) {
       lastError = summarizeApiError(response.status, raw);
+      if (/location is not supported/i.test(lastError)) {
+        geminiLocationBlocked = true;
+        break;
+      }
       continue;
     }
     let payload: {
@@ -394,12 +404,100 @@ async function requestOpenAiStyleImage(base: string, apiKey: string, model: stri
   return undefined;
 }
 
+function muapiImageUrl(value: unknown): string {
+  if (typeof value === "string" && /^https?:\/\//.test(value)) return value;
+  if (value && typeof value === "object" && "url" in value && typeof value.url === "string") return value.url;
+  return "";
+}
+
+async function requestMuapiImage(prompt: string) {
+  const apiKey = muapiKey();
+  const model = process.env.MUAPI_IMAGE_MODEL?.trim() || "flux-dev-image";
+  const base = (process.env.MUAPI_API_BASE?.trim() || "https://api.muapi.ai/api/v1").replace(/\/$/, "");
+  const headers = { "x-api-key": apiKey, "content-type": "application/json" };
+  const response = await fetch(`${base}/${model}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ prompt, width: 768, height: 1024 }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const raw = await response.text();
+  if (!response.ok) {
+    setCoverError(summarizeApiError(response.status, raw));
+    return undefined;
+  }
+  let payload: { request_id?: string; status?: string; outputs?: unknown; output?: unknown; error?: string };
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    setCoverError("MuAPI 返回不是合法 JSON");
+    return undefined;
+  }
+  const immediate = muapiImageUrl(Array.isArray(payload.outputs) ? payload.outputs[0] : payload.output);
+  if (immediate) return downloadImageBytes(immediate);
+  const requestId = payload.request_id;
+  if (!requestId) {
+    setCoverError(payload.error || "MuAPI 没有返回任务编号");
+    return undefined;
+  }
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const result = await fetch(`${base}/predictions/${requestId}/result`, {
+      headers: { "x-api-key": apiKey },
+      signal: AbortSignal.timeout(20000),
+    });
+    const body = await result.text();
+    if (!result.ok) {
+      setCoverError(summarizeApiError(result.status, body));
+      return undefined;
+    }
+    let json: { status?: string; outputs?: unknown[]; output?: unknown; error?: string };
+    try {
+      json = JSON.parse(body);
+    } catch {
+      setCoverError("MuAPI 结果不是合法 JSON");
+      return undefined;
+    }
+    if (json.status === "failed" || json.status === "cancelled") {
+      setCoverError(json.error || `MuAPI ${json.status}`);
+      return undefined;
+    }
+    if (json.status === "completed") {
+      const url = muapiImageUrl(Array.isArray(json.outputs) ? json.outputs[0] : json.output);
+      if (!url) {
+        setCoverError("MuAPI 完成了但没有图片地址");
+        return undefined;
+      }
+      const bytes = await downloadImageBytes(url);
+      if (!bytes) setCoverError("MuAPI 图片下载失败");
+      return bytes;
+    }
+  }
+  setCoverError("MuAPI 出图超时");
+  return undefined;
+}
+
 /** 按提示出一张图，供封面和正文插图共用。未配置或接口拒绝时返回空。 */
 export async function generateSceneImage(prompt: string, aspectRatio = "3:4") {
-  const { model, apiKey, base, size, useGemini } = imageConfig();
   lastCoverError = "";
+  if (muapiKey()) {
+    try {
+      const bytes = await requestMuapiImage(prompt);
+      if (!bytes && !lastCoverError) setCoverError("MuAPI 未返回图片");
+      return bytes;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setCoverError(message);
+      return undefined;
+    }
+  }
+  const { model, apiKey, base, size, useGemini } = imageConfig();
   if (!apiKey || !model) {
     setCoverError("缺少 AI_IMAGE_MODEL 或 API Key");
+    return undefined;
+  }
+  if (useGemini && geminiLocationBlocked) {
+    setCoverError("HTTP 400: User location is not supported for the API use.");
     return undefined;
   }
   try {
