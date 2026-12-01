@@ -101,7 +101,7 @@ async function readPayload(
  * 开放上传：直接 POST 正文/文件即可，挂主账号；可用 kind=script|novel 区分体裁。
  */
 export async function POST(req: Request) {
-  let parsed: { content: string; kind?: Kind; error?: string };
+  let parsed: { content: string; kind?: Kind; review?: boolean; error?: string };
   try {
     parsed = await readPayload(req);
   } catch {
