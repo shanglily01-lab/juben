@@ -4,12 +4,14 @@ import { notFound, redirect } from "next/navigation";
 import { AdminWorkPanel } from "@/components/AdminWorkPanel";
 import { BookReader } from "@/components/BookReader";
 import { DeleteRejectedWorkForm } from "@/components/DeleteRejectedWorkForm";
+import { DiscussionBubble } from "@/components/DiscussionBubble";
 import { WorkDiscussionForm } from "@/components/DiscussionForm";
 import { DiscussionList } from "@/components/DiscussionList";
 import { EpisodeNav } from "@/components/EpisodeNav";
 import { NoCopy } from "@/components/NoCopy";
 import { Reader } from "@/components/Reader";
 import { ReviewCard } from "@/components/ReviewCard";
+import { ReviewDock } from "@/components/ReviewDock";
 import { WorkPurchase } from "@/components/WorkPurchase";
 import { getCurrentUser, isAdminUser } from "@/lib/auth";
 import { sanitizeBookMarkdown } from "@/lib/book";
@@ -176,7 +178,9 @@ export default async function WorkPage({
           </div>
         </header>
         {review && work.status !== "pending" && (canRead || !buyoutTaken || isAdmin) ? (
-          <ReviewCard review={review} rejected={work.status === "rejected"} />
+          <ReviewDock>
+            <ReviewCard review={review} rejected={work.status === "rejected"} />
+          </ReviewDock>
         ) : null}
         {isAdmin ? (
           <AdminWorkPanel
@@ -235,8 +239,8 @@ export default async function WorkPage({
       </div>
 
       {work.status === "published" ? (
-        <section className="discussion-section" id="discussion">
-          <div className="section-title">
+        <DiscussionBubble count={discussionCount}>
+          <div className="section-title" id="discussion">
             <h2>读者讨论{discussionCount > 0 ? ` · ${discussionCount}` : ""}</h2>
             <a href={`/community?workId=${work.id}`}>引用到社区</a>
           </div>
@@ -253,7 +257,7 @@ export default async function WorkPage({
             currentUserId={user?.id}
             next={`/works/${work.id}#discussion`}
           />
-        </section>
+        </DiscussionBubble>
       ) : null}
     </div>
   );
