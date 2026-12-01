@@ -218,8 +218,14 @@ export function promptFor(input: CoverInput) {
     .join(" ");
 }
 
+/** 用下标读取，避免 Next 在构建时把密钥写死成空字符串。 */
+function runtimeEnv(name: string) {
+  const value = process.env[name];
+  return typeof value === "string" ? value.trim() : "";
+}
+
 function muapiKey() {
-  return process.env.MUAPI_API_KEY?.trim() || "";
+  return runtimeEnv("MUAPI_API_KEY");
 }
 
 /** 是否已配置 AI 出图（上传后自动生成封面依赖此项）。 */
@@ -230,16 +236,12 @@ export function hasAiCoverConfig() {
 }
 
 export function imageConfig() {
-  const apiKey = (process.env.AI_IMAGE_API_KEY || process.env.AI_API_KEY)?.trim() || "";
-  const providerHint = (process.env.AI_IMAGE_PROVIDER || "").trim().toLowerCase();
-  const chatModel = process.env.AI_MODEL?.trim() || "";
-  const base = (
-    process.env.AI_IMAGE_BASE_URL?.trim() ||
-    process.env.AI_BASE_URL?.trim() ||
-    ""
-  ).replace(/\/$/, "");
-  const size = process.env.AI_IMAGE_SIZE?.trim() || "";
-  let model = process.env.AI_IMAGE_MODEL?.trim() || "";
+  const apiKey = runtimeEnv("AI_IMAGE_API_KEY") || runtimeEnv("AI_API_KEY");
+  const providerHint = runtimeEnv("AI_IMAGE_PROVIDER").toLowerCase();
+  const chatModel = runtimeEnv("AI_MODEL");
+  const base = (runtimeEnv("AI_IMAGE_BASE_URL") || runtimeEnv("AI_BASE_URL")).replace(/\/$/, "");
+  const size = runtimeEnv("AI_IMAGE_SIZE");
+  let model = runtimeEnv("AI_IMAGE_MODEL");
   const useGemini =
     providerHint === "gemini" ||
     providerHint === "google" ||
@@ -299,7 +301,7 @@ function summarizeApiError(status: number, text: string) {
 /** Google Gemini / Nano Banana 原生出图。 */
 /** 服务器所在地区被 Google 拒绝时，可把 GEMINI_API_BASE 指到日本/美国的中转。 */
 export function geminiApiBase() {
-  const custom = process.env.GEMINI_API_BASE?.trim();
+  const custom = runtimeEnv("GEMINI_API_BASE");
   if (custom) return custom.replace(/\/$/, "");
   return "https://generativelanguage.googleapis.com/v1beta";
 }
@@ -412,8 +414,8 @@ function muapiImageUrl(value: unknown): string {
 
 async function requestMuapiImage(prompt: string) {
   const apiKey = muapiKey();
-  const model = process.env.MUAPI_IMAGE_MODEL?.trim() || "flux-dev-image";
-  const base = (process.env.MUAPI_API_BASE?.trim() || "https://api.muapi.ai/api/v1").replace(/\/$/, "");
+  const model = runtimeEnv("MUAPI_IMAGE_MODEL") || "flux-dev-image";
+  const base = (runtimeEnv("MUAPI_API_BASE") || "https://api.muapi.ai/api/v1").replace(/\/$/, "");
   const headers = { "x-api-key": apiKey, "content-type": "application/json" };
   const response = await fetch(`${base}/${model}`, {
     method: "POST",
@@ -518,18 +520,18 @@ export async function generateSceneImage(prompt: string, aspectRatio = "3:4") {
 
 async function tryImage(input: CoverInput) {
   if (hasManualCover(input.id)) return false;
-  const { model, apiKey, size, useGemini } = imageConfig();
   lastCoverError = "";
-  if (!apiKey || !model) {
-    setCoverError("缺少 AI_IMAGE_MODEL 或 API Key");
-    console.warn("[cover] skip AI image: missing AI_IMAGE_MODEL / API key", { id: input.id, model: !!model, key: !!apiKey });
+  if (!hasAiCoverConfig()) {
+    setCoverError("缺少 MUAPI_API_KEY，或 AI_IMAGE_MODEL 与 API Key");
+    console.warn("[cover] skip AI image: no MuAPI or AI image config", { id: input.id });
     return false;
   }
+  const { size, useGemini } = imageConfig();
   try {
-    const bytes = await generateSceneImage(promptFor(input), useGemini ? size : "3:4");
+    const bytes = await generateSceneImage(promptFor(input), muapiKey() ? "3:4" : useGemini ? size : "3:4");
     if (!bytes) {
       if (!lastCoverError) setCoverError("出图接口未返回图片");
-      console.warn("[cover] AI image empty response", { id: input.id, model, useGemini, error: lastCoverError });
+      console.warn("[cover] AI image empty response", { id: input.id, muapi: Boolean(muapiKey()), useGemini, error: lastCoverError });
       return false;
     }
     const { dir, png, jpg, webp, svg } = coverPaths(input.id);
