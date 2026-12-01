@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { OpsFrame } from "@/components/OpsFrame";
 import { getAdminUser } from "@/lib/auth";
 import { categoryName } from "@/lib/categories";
 import { coverSrc } from "@/lib/cover";
@@ -25,13 +26,11 @@ export default async function OpsWorksPage({
   const items = listOpsWorks({ q, status, limit: 120 });
 
   return (
-    <div className="wrap page">
-      <p className="kicker">站长</p>
-      <h1>稿件管理</h1>
-      <p className="intro">
-        用 <strong>admin</strong> 账号登录即可管理：换封面、重新上传正文、复审评分、上下架。征稿交付仍在{" "}
-        <a href="/ops/requirements">/ops/requirements</a>。
-      </p>
+    <OpsFrame
+      current="works"
+      title="全部稿件"
+      intro="打开一篇可以换封面、替换正文，或跑审核脚本生成评分和插图。征稿交付仍在 /ops/requirements。"
+    >
 
       <form className="form desk-search" action="/ops/works" method="get" style={{ marginBottom: 16 }}>
         <label>
@@ -76,6 +75,6 @@ export default async function OpsWorksPage({
           ))}
         </ul>
       )}
-    </div>
+    </OpsFrame>
   );
 }

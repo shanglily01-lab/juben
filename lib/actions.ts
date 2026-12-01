@@ -9,7 +9,8 @@ import { clearSession, getAdminUser, getCurrentUser, setSession } from "@/lib/au
 import { hasAiCoverConfig, regenerateCoverWithAi, removeCoverFiles, saveUploadedCover } from "@/lib/cover";
 import { extractWorkMeta } from "@/lib/extract-meta";
 import { countWords, gradeOf, safeNext } from "@/lib/format";
-import { publishMarkdownForUser, UPLOAD_MD_MAX_WORDS, UPLOAD_MD_MIN_WORDS } from "@/lib/upload-md";
+import { runWorkReview } from "@/lib/review-pipeline";
+import { appendMarkdownForUser, publishMarkdownForUser, UPLOAD_MD_MAX_WORDS, UPLOAD_MD_MIN_WORDS } from "@/lib/upload-md";
 import {
   buyoutWorkWithCoins,
   checkIn,
@@ -150,9 +151,13 @@ export async function uploadAction(_prev: ActionState, formData: FormData): Prom
     return { error: "请选择短剧或小说" };
   }
 
-  const result = await publishMarkdownForUser(user, text(formData, "content"), {
-    kind: kindRaw || undefined,
-  });
+  const workIdRaw = Number(text(formData, "workId"));
+  const result = workIdRaw
+    ? await appendMarkdownForUser(user, workIdRaw, text(formData, "content"))
+    : await publishMarkdownForUser(user, text(formData, "content"), {
+        kind: kindRaw || undefined,
+        queueForReview: true,
+      });
   if (!result.ok) return { error: result.error };
 
   revalidateAll();
@@ -165,8 +170,9 @@ export async function unlockAction(_prev: ActionState, formData: FormData): Prom
   const workId = Number(text(formData, "workId"));
   if (!Number.isInteger(workId) || workId <= 0) return { error: "找不到这篇" };
   const work = getWorkDetail(workId);
-  if (!work || work.status !== "published") return { error: "这篇还不能解锁" };
+  if (!work) return { error: "找不到这篇" };
   if (work.author_id === user.id) return { error: "这是你自己的稿件" };
+  if (work.status !== "published") return { error: "这篇还不能解锁" };
   if (work.price <= 0) return { error: "这篇是免费的" };
   if (isWorkBuyoutTaken(work.id) && !hasWorkBuyout(user.id, work.id)) {
     return { error: "这篇已被买断" };
@@ -189,8 +195,9 @@ export async function buyoutAction(_prev: ActionState, formData: FormData): Prom
   const workId = Number(text(formData, "workId"));
   if (!Number.isInteger(workId) || workId <= 0) return { error: "找不到这篇" };
   const work = getWorkDetail(workId);
-  if (!work || work.status !== "published") return { error: "这篇还不能买断" };
+  if (!work) return { error: "找不到这篇" };
   if (work.author_id === user.id) return { error: "这是你自己的稿件" };
+  if (work.status !== "published") return { error: "这篇还不能买断" };
   if (work.price <= 0) return { error: "免费篇无需买断" };
   const result = buyoutWorkWithCoins(user.id, work.id, work.title, BUYOUT_COINS);
   if (!result.ok) return { error: result.error };
@@ -481,6 +488,23 @@ export async function adminReplaceContentAction(_prev: ActionState, formData: Fo
   redirect(`/works/${workId}?replaced=1`);
 }
 
+/** 管理员：打分，并按正文生成封面和插图。达到分数后仍待审，不自动上架。 */
+export async function adminReviewPipelineAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const admin = await getAdminUser();
+  if (!admin) return { error: "需要管理员账号" };
+  const workId = Number(text(formData, "workId"));
+  if (!Number.isInteger(workId) || workId <= 0) return { error: "找不到这篇" };
+
+  const result = await runWorkReview(workId);
+  if (!result.ok) return { error: result.error };
+
+  revalidatePath(`/works/${workId}`);
+  revalidatePath("/ops/works");
+  revalidatePath("/");
+  revalidatePath("/browse");
+  redirect(`/works/${workId}?reviewed=1`);
+}
+
 /** 管理员：重新跑一遍审核（AI/规则）。 */
 export async function adminRereviewAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const admin = await getAdminUser();
@@ -507,6 +531,84 @@ export async function adminRereviewAction(_prev: ActionState, formData: FormData
   revalidatePath("/");
   revalidatePath("/browse");
   redirect(`/works/${workId}`);
+}
+
+function withQuery(path: string, key: string, value: string) {
+  const join = path.includes("?") ? "&" : "?";
+  return `${path}${join}${key}=${encodeURIComponent(value)}`;
+}
+
+/** 管理员：待审稿上架或退回。未评分不能上架。 */
+export async function adminDecideFormAction(formData: FormData) {
+  await adminDecideAction({ error: "" }, formData);
+}
+
+export async function adminDecideAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const admin = await getAdminUser();
+  if (!admin) return { error: "需要管理员账号" };
+  const workId = Number(text(formData, "workId"));
+  const decision = text(formData, "decision");
+  const next = safeNext(text(formData, "next"), "/ops/uploads");
+  if (!Number.isInteger(workId) || workId <= 0) {
+    redirect(withQuery(next, "error", "找不到这篇"));
+  }
+  const work = getWorkDetail(workId);
+  if (!work) redirect(withQuery(next, "error", "找不到这篇"));
+
+  let review: Review;
+  try {
+    review = JSON.parse(work.review_json) as Review;
+  } catch {
+    review = {
+      score: work.score,
+      grade: work.grade,
+      decision: "approve",
+      source: "local",
+      summary: work.summary,
+      advice: [],
+      dimensions: {
+        plot: work.score,
+        character: work.score,
+        pacing: work.score,
+        language: work.score,
+        completeness: work.score,
+      },
+    };
+  }
+
+  if (decision === "publish") {
+    if (work.score < 5) {
+      redirect(withQuery(next, "error", "还没有足够的评分，请先打开作品跑审核"));
+    }
+    const saved: Review = {
+      ...review,
+      score: work.score,
+      grade: gradeOf(work.score),
+      decision: "approve",
+    };
+    const result = updateWorkReview(workId, { review: saved, status: "published" });
+    if (!result.ok) redirect(withQuery(next, "error", result.error));
+  } else if (decision === "reject") {
+    const saved: Review = {
+      ...review,
+      score: work.score,
+      grade: "未过",
+      decision: "reject",
+      summary: review.summary || `《${work.title}》未通过。`,
+    };
+    const result = updateWorkReview(workId, { review: saved, status: "rejected" });
+    if (!result.ok) redirect(withQuery(next, "error", result.error));
+  } else {
+    redirect(withQuery(next, "error", "未知的审批操作"));
+  }
+
+  revalidatePath(`/works/${workId}`);
+  revalidatePath("/ops");
+  revalidatePath("/ops/uploads");
+  revalidatePath("/ops/works");
+  revalidatePath("/");
+  revalidatePath("/browse");
+  redirect(withQuery(next, "ok", "1"));
 }
 
 /** 管理员：手工改分、档位、上架状态。 */

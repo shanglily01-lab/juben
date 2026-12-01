@@ -7,6 +7,7 @@ import {
   adminGenerateCoverAction,
   adminReplaceContentAction,
   adminRereviewAction,
+  adminReviewPipelineAction,
   adminUpdateWorkAction,
   adminUploadCoverAction,
 } from "@/lib/actions";
@@ -37,6 +38,7 @@ export function AdminWorkPanel({
   const [genState, genAction, genPending] = useActionState(adminGenerateCoverAction, initial);
   const [coverState, coverAction, coverPending] = useActionState(adminUploadCoverAction, initial);
   const [replaceState, replaceAction, replacePending] = useActionState(adminReplaceContentAction, initial);
+  const [pipeState, pipeAction, pipePending] = useActionState(adminReviewPipelineAction, initial);
   const [reviewState, reviewAction, reviewPending] = useActionState(adminRereviewAction, initial);
   const [editState, editAction, editPending] = useActionState(adminUpdateWorkAction, initial);
   const [deleteState, deleteAction, deletePending] = useActionState(adminDeleteWorkAction, initial);
@@ -69,7 +71,7 @@ export function AdminWorkPanel({
     <section className="admin-panel" aria-label="管理员">
       <div className="section-title">
         <h2>站长管理</h2>
-        <a href="/ops/works">全部稿件</a>
+        <a href="/ops">后台</a>
       </div>
       <p className="hint">《{title}》· 重新上传正文 / AI 封面 / 复审 / 改档位</p>
 
@@ -151,6 +153,21 @@ export function AdminWorkPanel({
         </button>
       </form>
 
+      <form className="form admin-form" action={pipeAction}>
+        <input type="hidden" name="workId" value={workId} />
+        <p className="hint" style={{ marginTop: 0 }}>
+          按正文打分，并生成封面和最多两张插图。达到分数后仍是待审，用下面的表单决定上架。已有封面和插图不会重复生成。
+        </p>
+        {pipeState.error ? (
+          <p className="alert" role="alert">
+            {pipeState.error}
+          </p>
+        ) : null}
+        <button className="btn solid" type="submit" disabled={pipePending}>
+          {pipePending ? "审核中，封面和插图可能要一两分钟…" : "审核：评分、封面、插图"}
+        </button>
+      </form>
+
       <form className="form admin-form" action={reviewAction}>
         <input type="hidden" name="workId" value={workId} />
         {reviewState.error ? (
@@ -159,7 +176,7 @@ export function AdminWorkPanel({
           </p>
         ) : null}
         <button className="btn ghost" type="submit" disabled={reviewPending}>
-          {reviewPending ? "复审中…" : "重新审核（AI/规则）"}
+          {reviewPending ? "复审中…" : "只重算分数并按结果上下架"}
         </button>
       </form>
 

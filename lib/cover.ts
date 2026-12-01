@@ -394,9 +394,33 @@ async function requestOpenAiStyleImage(base: string, apiKey: string, model: stri
   return undefined;
 }
 
+/** 按提示出一张图，供封面和正文插图共用。未配置或接口拒绝时返回空。 */
+export async function generateSceneImage(prompt: string, aspectRatio = "3:4") {
+  const { model, apiKey, base, size, useGemini } = imageConfig();
+  lastCoverError = "";
+  if (!apiKey || !model) {
+    setCoverError("缺少 AI_IMAGE_MODEL 或 API Key");
+    return undefined;
+  }
+  try {
+    const bytes = useGemini
+      ? await requestGeminiImage(apiKey, model, prompt, aspectRatio || size)
+      : await requestOpenAiStyleImage(base, apiKey, model, prompt, size);
+    if (!bytes) {
+      if (!lastCoverError) setCoverError("出图接口未返回图片");
+      return undefined;
+    }
+    return bytes;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setCoverError(message);
+    return undefined;
+  }
+}
+
 async function tryImage(input: CoverInput) {
   if (hasManualCover(input.id)) return false;
-  const { model, apiKey, base, size, useGemini } = imageConfig();
+  const { model, apiKey, size, useGemini } = imageConfig();
   lastCoverError = "";
   if (!apiKey || !model) {
     setCoverError("缺少 AI_IMAGE_MODEL 或 API Key");
@@ -404,10 +428,7 @@ async function tryImage(input: CoverInput) {
     return false;
   }
   try {
-    const prompt = promptFor(input);
-    const bytes = useGemini
-      ? await requestGeminiImage(apiKey, model, prompt, size)
-      : await requestOpenAiStyleImage(base, apiKey, model, prompt, size);
+    const bytes = await generateSceneImage(promptFor(input), useGemini ? size : "3:4");
     if (!bytes) {
       if (!lastCoverError) setCoverError("出图接口未返回图片");
       console.warn("[cover] AI image empty response", { id: input.id, model, useGemini, error: lastCoverError });

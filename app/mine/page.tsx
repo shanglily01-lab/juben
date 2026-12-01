@@ -103,13 +103,13 @@ export default async function MinePage({ searchParams }: { searchParams: Promise
           </span>
         </a>
         {admin ? (
-          <a className="mine-menu-row" href="/ops/works">
+          <a className="mine-menu-row" href="/ops">
             <span className="mine-menu-ico upload" aria-hidden>
               管
             </span>
             <span className="mine-menu-body">
-              <strong>稿件管理</strong>
-              <small>换封面、复审、上下架</small>
+              <strong>后台管理</strong>
+              <small>投稿审批、支付、浏览记录</small>
             </span>
             <span className="mine-menu-chev" aria-hidden>
               ›
@@ -199,6 +199,7 @@ export default async function MinePage({ searchParams }: { searchParams: Promise
                 >
                   {work.status === "published" ? "已上架" : work.status === "pending" ? "待审" : "未过审"}
                 </span>
+                <a href={`/upload?work=${work.id}`}>续传</a>
                 {work.status !== "published" ? <DeleteRejectedWorkForm workId={work.id} /> : null}
               </span>
             </div>

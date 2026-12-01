@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getCurrentUser, setSession } from "@/lib/auth";
 import {
   activateAction,
+  adminDecideAction,
   adminReplaceContentAction,
   checkinAction,
   loginAction,
@@ -251,7 +252,7 @@ describe("签到、充值、解锁、投稿", () => {
     );
   });
 
-  it("太短的稿不能入库，够字数的稿直接上架", async () => {
+  it("太短的稿不能入库，够字数的稿进入待审", async () => {
     const user = await register("庚");
     const current = await activate(user.token);
     const tooShort = await uploadAction(empty, form({ content: "只有几个字。" }));
@@ -263,7 +264,8 @@ describe("签到、充值、解锁、投稿", () => {
     const uploaded = await redirectUrl(() => uploadAction(empty, form({ content: script.content })));
     const workId = Number(uploaded.replace("/works/", ""));
     const detail = getWorkDetail(workId);
-    expect(detail?.status).toBe("published");
+    expect(detail?.status).toBe("pending");
+    expect(detail?.grade).toBe("待审");
     expect(detail?.author_id).toBe(current.id);
     expect(detail?.title.length).toBeGreaterThanOrEqual(2);
     expect(detail?.summary.length).toBeGreaterThanOrEqual(10);
@@ -305,7 +307,7 @@ describe("签到、充值、解锁、投稿", () => {
       uploadAction(empty, form({ content: script.content, kind: "script" })),
     );
     const workId = Number(uploaded.replace("/works/", ""));
-    getDb().prepare("UPDATE works SET price = 1 WHERE id = ?").run(workId);
+    getDb().prepare("UPDATE works SET price = 1, status = 'published' WHERE id = ?").run(workId);
     const before = getWorkDetail(workId);
     expect(before).toBeTruthy();
     if (!before) return;
@@ -355,5 +357,87 @@ describe("签到、充值、解锁、投稿", () => {
     expect(after?.price).toBe(1);
     expect(after?.status).toBe(before.status);
     expect(hasUnlock(buyerUser.id, workId)).toBe(true);
+  });
+
+  it("续传接到自己的作品上，别人不能续", async () => {
+    const author = await register("续");
+    await activate(author.token);
+    const script = readSeedWorks().find((work) => work.kind === "script");
+    expect(script).toBeTruthy();
+    if (!script) return;
+    const uploaded = await redirectUrl(() =>
+      uploadAction(empty, form({ content: script.content, kind: "script" })),
+    );
+    const workId = Number(uploaded.replace("/works/", ""));
+    const before = getWorkDetail(workId);
+    const extra = `## 续集\n\n${"夜里她把灯拨亮，衣带还系着，酒还温着。".repeat(20)}`;
+    expect(await redirectUrl(() => uploadAction(empty, form({ content: extra, workId: String(workId) })))).toBe(
+      `/works/${workId}`,
+    );
+    const after = getWorkDetail(workId);
+    expect(after?.status).toBe("pending");
+    expect(after?.title).toBe(before?.title);
+    expect(after?.content).toContain("## 续集");
+    expect(after?.episode_count).toBeGreaterThan(before?.episode_count || 0);
+
+    await redirectUrl(() => logoutAction());
+    const other = await register("旁");
+    await activate(other.token);
+    expect((await uploadAction(empty, form({ content: extra, workId: String(workId) }))).error).toBe(
+      "只能续传自己的作品",
+    );
+  });
+
+  it("管理员把评过分的待审稿上架，没评分的不能上架", async () => {
+    const author = await register("审");
+    const authorUser = await activate(author.token);
+    const review = {
+      score: 7.2,
+      grade: "乙上",
+      decision: "approve" as const,
+      source: "local" as const,
+      summary: "已评分",
+      advice: [] as string[],
+      dimensions: { plot: 7.2, character: 7.2, pacing: 7.2, language: 7.2, completeness: 7.2 },
+    };
+    const id = insertWork({
+      title: "待审样本",
+      kind: "novel",
+      category: "urban",
+      summary: "一段足够长的简介用来占位。",
+      content: "正文。".repeat(40),
+      authorId: authorUser.id,
+      price: 0,
+      review,
+      wordCount: 80,
+      status: "pending",
+    });
+    const unscored = insertWork({
+      title: "未评分样本",
+      kind: "novel",
+      category: "urban",
+      summary: "一段足够长的简介用来占位。",
+      content: "正文。".repeat(40),
+      authorId: authorUser.id,
+      price: 0,
+      review: { ...review, score: 0, grade: "待审" },
+      wordCount: 80,
+      status: "pending",
+    });
+    expect((await adminDecideAction(empty, form({ workId: String(id), decision: "publish" }))).error).toBe(
+      "需要管理员账号",
+    );
+    const admin = findUserByLogin(ADMIN_USERNAME);
+    expect(admin).toBeTruthy();
+    if (!admin) return;
+    await setSession(admin.id);
+    expect(await redirectUrl(() => adminDecideAction(empty, form({ workId: String(unscored), decision: "publish" })))).toContain(
+      "error=",
+    );
+    expect(getWorkDetail(unscored)?.status).toBe("pending");
+    expect(await redirectUrl(() => adminDecideAction(empty, form({ workId: String(id), decision: "publish" })))).toContain(
+      "ok=1",
+    );
+    expect(getWorkDetail(id)?.status).toBe("published");
   });
 });

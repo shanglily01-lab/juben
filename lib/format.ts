@@ -89,6 +89,19 @@ export function formatDate(iso: string) {
   }).format(date);
 }
 
+export function formatDateTime(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Asia/Shanghai",
+  }).format(date);
+}
+
 export function previewMarkdown(markdown: string, limit = 380) {
   const clean = markdown.trim();
   if (clean.length <= limit) return clean;

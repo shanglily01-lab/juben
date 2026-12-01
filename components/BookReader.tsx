@@ -12,10 +12,12 @@ function signatureOf(pages: number[][]) {
   return pages.map((group) => group.join(",")).join("|");
 }
 
-/** 分页用的目标高度。页面本身按内容增高，这里只决定从哪里换页。 */
+/** 分页目标等于阅读区的固定高度，短章不再把纸页缩掉。 */
 function pageCapacity(text: HTMLElement) {
   const style = getComputedStyle(text);
   const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  const inner = text.clientHeight - padY;
+  if (inner >= 280) return Math.round(inner);
   const narrow = window.matchMedia("(max-width: 720px)").matches;
   const vh = window.innerHeight || 800;
   const target = narrow ? vh * 0.72 : Math.min(vh * 0.78, 880);
@@ -161,16 +163,16 @@ export function BookReader({
   return (
     <div className="book-stage">
       <article className="book-page" aria-label="正文">
+          <div className="book-measure book-prose" ref={measureRef} aria-hidden>
+            {blocks.map((block, index) => (
+              <div className="book-block" key={`${index}-${block.slice(0, 24)}`}>
+                <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={proseMarkdownComponents}>
+                  {block}
+                </ReactMarkdown>
+              </div>
+            ))}
+          </div>
           <div className="book-text book-prose" ref={textRef}>
-            <div className="book-measure book-prose" ref={measureRef} aria-hidden>
-              {blocks.map((block, index) => (
-                <div className="book-block" key={`${index}-${block.slice(0, 24)}`}>
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={proseMarkdownComponents}>
-                    {block}
-                  </ReactMarkdown>
-                </div>
-              ))}
-            </div>
             {visible.length ? (
               visible.map((block, index) => (
                 <div className="book-block" key={`${safePage}-${index}`}>

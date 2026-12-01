@@ -9,12 +9,20 @@ import type { ActionState, Kind } from "@/lib/types";
 
 const initial: ActionState = { error: "" };
 
-export function UploadForm() {
+export function UploadForm({
+  works,
+  presetId = 0,
+}: {
+  works: { id: number; title: string; status: string; kind: Kind }[];
+  presetId?: number;
+}) {
   const [state, formAction] = useActionState(uploadAction, initial);
   const [content, setContent] = useState("");
   const [fileName, setFileName] = useState("");
   const [fileError, setFileError] = useState("");
   const [kind, setKind] = useState<Kind>("script");
+  const [mode, setMode] = useState<"new" | "append">(presetId ? "append" : "new");
+  const [workId, setWorkId] = useState(presetId ? String(presetId) : "");
 
   async function onFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -32,6 +40,8 @@ export function UploadForm() {
     setContent(await file.text());
   }
 
+  const selected = works.find((work) => String(work.id) === workId);
+  const fileKind: Kind = mode === "append" && selected ? selected.kind : kind;
   const words = countWords(content);
   const tooShort = words > 0 && words < 200;
   const weak = words >= 200 && words < 400;
@@ -39,6 +49,44 @@ export function UploadForm() {
 
   return (
     <form className="form" action={formAction}>
+      <fieldset className="kind-picker">
+        <legend>怎么传</legend>
+        <label className={`kind-option${mode === "new" ? " on" : ""}`}>
+          <input type="radio" name="mode" value="new" checked={mode === "new"} onChange={() => setMode("new")} />
+          <strong>新开一部</strong>
+          <span>一次传完这一部</span>
+        </label>
+        <label className={`kind-option${mode === "append" ? " on" : ""}`}>
+          <input
+            type="radio"
+            name="mode"
+            value="append"
+            checked={mode === "append"}
+            onChange={() => setMode("append")}
+            disabled={works.length === 0}
+          />
+          <strong>续传到已有作品</strong>
+          <span>只上传新增的章节</span>
+        </label>
+      </fieldset>
+
+      {mode === "append" ? (
+        <label className="field">
+          <span>续传到</span>
+          <select name="workId" required value={workId} onChange={(event) => setWorkId(event.target.value)}>
+            <option value="">选择自己的一部作品</option>
+            {works.map((work) => (
+              <option key={work.id} value={work.id}>
+                {work.title}
+                {work.status === "published" ? " · 已上架，续传后会重新待审" : work.status === "pending" ? " · 待审" : " · 未过"}
+              </option>
+            ))}
+          </select>
+          <p className="hint">已上架的作品续传后会先退出书库，等管理员再次审核通过才恢复。</p>
+        </label>
+      ) : null}
+
+      {mode === "new" ? (
       <fieldset className="kind-picker">
         <legend>体裁</legend>
         <label className={`kind-option${kind === "script" ? " on" : ""}`}>
@@ -64,15 +112,18 @@ export function UploadForm() {
           <span>章节叙事、小说正文</span>
         </label>
       </fieldset>
+      ) : null}
 
       <div className="field">
-        <span>{kind === "novel" ? "小说文件" : "剧本文件"}（.md，≤5MB）</span>
+        <span>{fileKind === "novel" ? "小说文件" : "剧本文件"}（.md，≤5MB）</span>
         <label className="btn ghost file-btn">
           {fileName ? `已选：${fileName}` : "选择 .md 文件"}
           <input type="file" accept=".md,.markdown,text/markdown,text/plain" onChange={onFile} />
         </label>
         <p className="hint">
-          {kind === "novel"
+          {mode === "append"
+            ? "只放新增章节。有二级标题就按标题分集；没有标题会自动补一集「续写」。"
+            : fileKind === "novel"
             ? "建议用一级标题写书名，正文按章节组织。"
             : "建议文件内用一级标题写剧名；也可不写，交给 AI 从正文识别。"}
         </p>
@@ -86,7 +137,9 @@ export function UploadForm() {
           value={content}
           onChange={(event) => setContent(event.target.value)}
           placeholder={
-            kind === "novel"
+            mode === "append"
+              ? "续传的章节。\n\n## 第三集\n\n……"
+              : fileKind === "novel"
               ? "选好文件后会显示在这里；也可以直接粘贴。\n\n示例：\n# 书名\n\n第一章 …"
               : "选好文件后会显示在这里；也可以直接粘贴。\n\n示例：\n# 剧名\n\n第一场 …\n△动作\n角色：对白"
           }
@@ -111,7 +164,7 @@ export function UploadForm() {
           {state.error}
         </p>
       ) : null}
-      <SubmitButton idle="上传并上架" pending="识别并上架中…" />
+      <SubmitButton idle="提交审核" pending="提交中…" />
     </form>
   );
 }

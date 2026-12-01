@@ -48,7 +48,7 @@ export default async function WorkPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ ep?: string; cover?: string; replaced?: string }>;
+  searchParams: Promise<{ ep?: string; cover?: string; replaced?: string; reviewed?: string }>;
 }) {
   const { id: raw } = await params;
   const id = Number(raw);
@@ -59,7 +59,7 @@ export default async function WorkPage({
   const isAuthor = user?.id === work.author_id;
   const isAdmin = isAdminUser(user);
   if (work.status !== "published" && !isAuthor && !isAdmin) notFound();
-  if (work.status === "published") recordWorkView(work.id);
+  if (work.status === "published") recordWorkView(work.id, user?.id);
 
   const exclusiveOwnerId = getWorkBuyoutUserId(work.id);
   const buyoutTaken = exclusiveOwnerId != null;
@@ -128,6 +128,9 @@ export default async function WorkPage({
             {query.replaced === "1" && isAdmin ? (
               <p className="note">正文已换成新上传的版本。评分、价格和购买记录都还在。</p>
             ) : null}
+            {query.reviewed === "1" && isAdmin ? (
+              <p className="note">审核已跑完：分数、封面和插图已写入。待审稿不会自动上架，确认后再保存状态。</p>
+            ) : null}
             {showBuy ? (
               <WorkPurchase
                 workId={work.id}
@@ -152,7 +155,7 @@ export default async function WorkPage({
                     ? "这篇已入库待审，尚未上架，只有你自己看得到。"
                     : "这篇没有通过审核，只有你自己看得到。"}
                 </p>
-                {work.status !== "pending" && review ? (
+                {review && review.score > 0 ? (
                   <p className="hint" style={{ margin: "8px 0 0" }}>
                     综合 {review.score.toFixed(1)} 分 · {review.grade}
                     {review.advice[0] ? ` · ${review.advice[0]}` : ""}
@@ -161,7 +164,9 @@ export default async function WorkPage({
                 <p className="hint" style={{ margin: "8px 0 0" }}>
                   {work.status === "pending" ? (
                     <>
-                      可以继续到<a href="/upload">投稿页</a>上传下一部；不需要了可删除。
+                      后续章节可以
+                      <a href={`/upload?work=${work.id}`}>续传到这一部</a>
+                      。审核完成前不会出现在书库。不需要了可删除。
                     </>
                   ) : (
                     <>
@@ -177,7 +182,7 @@ export default async function WorkPage({
             ) : null}
           </div>
         </header>
-        {review && work.status !== "pending" && (canRead || !buyoutTaken || isAdmin) ? (
+        {review && (work.status !== "pending" || review.score > 0) && (canRead || !buyoutTaken || isAdmin) ? (
           <ReviewDock>
             <ReviewCard review={review} rejected={work.status === "rejected"} />
           </ReviewDock>

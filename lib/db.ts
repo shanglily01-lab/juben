@@ -111,7 +111,7 @@ type CheckinRow = {
 };
 
 const globalDb = globalThis as unknown as { __moben?: DatabaseSync; __mobenSchema?: number };
-const SCHEMA = 20;
+const SCHEMA = 21;
 const ACTIVATION_MS = 24 * 60 * 60 * 1000;
 const RESEND_MS = 60 * 1000;
 
@@ -235,6 +235,16 @@ function migrate(db: DatabaseSync) {
     );
     CREATE INDEX IF NOT EXISTS idx_discussions_work ON discussions(work_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_discussions_recent ON discussions(id DESC);
+    CREATE TABLE IF NOT EXISTS work_views (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      work_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_work_views_recent ON work_views(id DESC);
+    CREATE INDEX IF NOT EXISTS idx_work_views_user ON work_views(user_id, work_id, created_at);
   `);
   const userColumns = columnNames(db, "users");
   if (!userColumns.has("invite_code")) db.exec("ALTER TABLE users ADD COLUMN invite_code TEXT");
@@ -607,11 +617,19 @@ export function featuredWork() {
   return row ? toPublic(row) : undefined;
 }
 
-/** 打开作品页时记一次阅读。 */
-export function recordWorkView(workId: number) {
-  getDb()
+/** 打开已上架作品记一次阅读。登录用户另写浏览记录，三十分钟内同一篇不重复记。 */
+export function recordWorkView(workId: number, userId?: number) {
+  const db = getDb();
+  const changed = db
     .prepare("UPDATE works SET read_count = COALESCE(read_count, 0) + 1 WHERE id = ? AND status = 'published'")
     .run(workId);
+  if (!userId || changed.changes !== 1) return;
+  const since = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  const recent = db
+    .prepare("SELECT 1 AS ok FROM work_views WHERE user_id = ? AND work_id = ? AND created_at > ? LIMIT 1")
+    .get(userId, workId, since);
+  if (recent) return;
+  db.prepare("INSERT INTO work_views (user_id, work_id, created_at) VALUES (?, ?, ?)").run(userId, workId, nowIso());
 }
 
 /** 热度排行：阅读次数优先，同分看评分。 */
@@ -1560,6 +1578,242 @@ export function deleteDiscussion(id: number, userId: number) {
   if (row.user_id !== userId) return { ok: false as const, error: "只能删除自己的发言" };
   getDb().prepare("DELETE FROM discussions WHERE id = ?").run(id);
   return { ok: true as const };
+}
+
+function likePattern(q: string) {
+  return `%${q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+export type OpsOverview = {
+  pending: number;
+  works: number;
+  users: number;
+  paidOrders: number;
+  paidFen: number;
+  processingOrders: number;
+  views: number;
+};
+
+export function opsOverview(): OpsOverview {
+  const row = one<{
+    pending: number;
+    works: number;
+    users: number;
+    paid_orders: number;
+    paid_fen: number;
+    processing_orders: number;
+    views: number;
+  }>(`
+    SELECT
+      (SELECT COUNT(*) FROM works WHERE status = 'pending') AS pending,
+      (SELECT COUNT(*) FROM works) AS works,
+      (SELECT COUNT(*) FROM users) AS users,
+      (SELECT COUNT(*) FROM pay_orders WHERE status = 'SUCCESS') AS paid_orders,
+      (SELECT COALESCE(SUM(amount_fen), 0) FROM pay_orders WHERE status = 'SUCCESS') AS paid_fen,
+      (SELECT COUNT(*) FROM pay_orders WHERE status = 'PROCESSING') AS processing_orders,
+      (SELECT COUNT(*) FROM work_views) AS views
+  `);
+  return {
+    pending: Number(row?.pending) || 0,
+    works: Number(row?.works) || 0,
+    users: Number(row?.users) || 0,
+    paidOrders: Number(row?.paid_orders) || 0,
+    paidFen: Number(row?.paid_fen) || 0,
+    processingOrders: Number(row?.processing_orders) || 0,
+    views: Number(row?.views) || 0,
+  };
+}
+
+export type OpsPayOrder = {
+  id: number;
+  mchOrderNo: string;
+  userId: number;
+  username: string;
+  kind: string;
+  status: string;
+  amountFen: number;
+  workTitle: string;
+  createdAt: string;
+  paidAt: string;
+};
+
+export function listOpsPayOrders(filter: { status?: string; q?: string; limit?: number } = {}) {
+  const where: string[] = ["1=1"];
+  const params: unknown[] = [];
+  if (filter.status === "SUCCESS" || filter.status === "PROCESSING") {
+    where.push("o.status = ?");
+    params.push(filter.status);
+  }
+  const q = filter.q?.trim();
+  if (q) {
+    where.push(
+      "(u.username LIKE ? ESCAPE '\\' OR o.mch_order_no LIKE ? ESCAPE '\\' OR IFNULL(w.title, '') LIKE ? ESCAPE '\\')",
+    );
+    const pattern = likePattern(q);
+    params.push(pattern, pattern, pattern);
+  }
+  const limit = Math.min(Math.max(filter.limit ?? 80, 1), 200);
+  const rows = many<
+    PayOrderRow & { username: string; work_title: string | null }
+  >(
+    `SELECT o.*, u.username, w.title AS work_title
+     FROM pay_orders o
+     JOIN users u ON u.id = o.user_id
+     LEFT JOIN works w ON w.id = o.work_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY o.id DESC
+     LIMIT ${limit}`,
+    ...params,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    mchOrderNo: row.mch_order_no,
+    userId: row.user_id,
+    username: row.username,
+    kind: row.kind,
+    status: row.status,
+    amountFen: row.amount_fen,
+    workTitle: row.work_title || "",
+    createdAt: row.created_at,
+    paidAt: row.paid_at || "",
+  }));
+}
+
+export type OpsLedgerEntry = {
+  id: number;
+  userId: number;
+  username: string;
+  delta: number;
+  reason: string;
+  createdAt: string;
+};
+
+export function listOpsLedger(filter: { q?: string; limit?: number } = {}) {
+  const where: string[] = ["1=1"];
+  const params: unknown[] = [];
+  const q = filter.q?.trim();
+  if (q) {
+    where.push("(u.username LIKE ? ESCAPE '\\' OR l.reason LIKE ? ESCAPE '\\')");
+    const pattern = likePattern(q);
+    params.push(pattern, pattern);
+  }
+  const limit = Math.min(Math.max(filter.limit ?? 80, 1), 200);
+  return many<LedgerRow & { username: string }>(
+    `SELECT l.id, l.user_id, l.delta, l.reason, l.created_at, u.username
+     FROM ledger l
+     JOIN users u ON u.id = l.user_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY l.id DESC
+     LIMIT ${limit}`,
+    ...params,
+  ).map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    username: row.username,
+    delta: row.delta,
+    reason: row.reason,
+    createdAt: row.created_at,
+  }));
+}
+
+export type OpsView = {
+  id: number;
+  userId: number;
+  username: string;
+  workId: number;
+  title: string;
+  createdAt: string;
+};
+
+export function listOpsViews(filter: { q?: string; limit?: number } = {}) {
+  const where: string[] = ["1=1"];
+  const params: unknown[] = [];
+  const q = filter.q?.trim();
+  if (q) {
+    where.push("(u.username LIKE ? ESCAPE '\\' OR w.title LIKE ? ESCAPE '\\')");
+    const pattern = likePattern(q);
+    params.push(pattern, pattern);
+  }
+  const limit = Math.min(Math.max(filter.limit ?? 120, 1), 300);
+  return many<{
+    id: number;
+    user_id: number;
+    username: string;
+    work_id: number;
+    title: string;
+    created_at: string;
+  }>(
+    `SELECT v.id, v.user_id, u.username, v.work_id, w.title, v.created_at
+     FROM work_views v
+     JOIN users u ON u.id = v.user_id
+     JOIN works w ON w.id = v.work_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY v.id DESC
+     LIMIT ${limit}`,
+    ...params,
+  ).map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    username: row.username,
+    workId: row.work_id,
+    title: row.title,
+    createdAt: row.created_at,
+  }));
+}
+
+export type OpsUser = {
+  id: number;
+  username: string;
+  email: string;
+  coins: number;
+  createdAt: string;
+  verified: boolean;
+  works: number;
+  pending: number;
+  views: number;
+};
+
+export function listOpsUsers(filter: { q?: string; limit?: number } = {}) {
+  const where: string[] = ["1=1"];
+  const params: unknown[] = [];
+  const q = filter.q?.trim();
+  if (q) {
+    where.push("(u.username LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')");
+    const pattern = likePattern(q);
+    params.push(pattern, pattern);
+  }
+  const limit = Math.min(Math.max(filter.limit ?? 80, 1), 200);
+  return many<{
+    id: number;
+    username: string;
+    email: string;
+    coins: number;
+    created_at: string;
+    email_verified_at: string | null;
+    works: number;
+    pending: number;
+    views: number;
+  }>(
+    `SELECT u.id, u.username, u.email, u.coins, u.created_at, u.email_verified_at,
+            (SELECT COUNT(*) FROM works w WHERE w.author_id = u.id) AS works,
+            (SELECT COUNT(*) FROM works w WHERE w.author_id = u.id AND w.status = 'pending') AS pending,
+            (SELECT COUNT(*) FROM work_views v WHERE v.user_id = u.id) AS views
+     FROM users u
+     WHERE ${where.join(" AND ")}
+     ORDER BY u.id DESC
+     LIMIT ${limit}`,
+    ...params,
+  ).map((row) => ({
+    id: row.id,
+    username: row.username,
+    email: row.email,
+    coins: row.coins,
+    createdAt: row.created_at,
+    verified: Boolean(row.email_verified_at),
+    works: Number(row.works) || 0,
+    pending: Number(row.pending) || 0,
+    views: Number(row.views) || 0,
+  }));
 }
 
 export function countDiscussionsByWork(workId: number) {

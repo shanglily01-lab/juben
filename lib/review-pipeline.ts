@@ -1,0 +1,134 @@
+import fs from "node:fs";
+import path from "node:path";
+
+import { reviewWork } from "@/lib/ai";
+import {
+  coverPaths,
+  createReviewCover,
+  ensureSvgCover,
+  generateSceneImage,
+  hasAiCoverConfig,
+  hasManualCover,
+} from "@/lib/cover";
+import { getWorkDetail, replaceWorkContent, updateWorkReview } from "@/lib/db";
+import { countWords } from "@/lib/format";
+import { dataDir } from "@/lib/paths";
+import { imageExtension, insertPlateAfter, pickPlateAnchors, platePrompt } from "@/lib/plates";
+import type { Review } from "@/lib/types";
+
+function plateDir(workId: number) {
+  return path.join(dataDir(), "plates", String(workId));
+}
+
+function hasRasterCover(workId: number) {
+  const { png, jpg, webp } = coverPaths(workId);
+  return fs.existsSync(png) || fs.existsSync(jpg) || fs.existsSync(webp);
+}
+
+/**
+ * 管理员审核一篇稿：打分、生成封面、按正文插入最多两张插图。
+ * 达到分数仍保持待审，由管理员决定上架；已上架的不会被退回书库。
+ */
+export async function runWorkReview(workId: number) {
+  const work = getWorkDetail(workId);
+  if (!work) return { ok: false as const, error: "找不到这篇" };
+
+  const review = await reviewWork({
+    title: work.title,
+    kind: work.kind,
+    category: work.category,
+    summary: work.summary,
+    content: work.content,
+  });
+  const status = review.decision === "reject"
+    ? "rejected"
+    : work.status === "published"
+      ? "published"
+      : "pending";
+
+  const notes: string[] = [];
+  const coverInput = {
+    id: work.id,
+    title: work.title,
+    summary: work.summary,
+    category: work.category,
+    kind: work.kind,
+    grade: review.grade,
+    content: work.content,
+  };
+
+  let cover: "ai" | "template" | "kept" = "template";
+  try {
+    if (hasManualCover(work.id) || hasRasterCover(work.id)) {
+      cover = "kept";
+    } else if (!hasAiCoverConfig()) {
+      ensureSvgCover(coverInput, true);
+      notes.push("未配置出图，封面用的是站内模板。");
+    } else {
+      await createReviewCover(coverInput);
+      cover = hasRasterCover(work.id) ? "ai" : "template";
+      notes.push(cover === "ai" ? "封面已按正文生成。" : "封面出图没有返回，暂用模板。");
+    }
+  } catch (error) {
+    console.error("[review] cover failed", workId, error instanceof Error ? error.message : error);
+    notes.push("封面生成中断，分数仍然有效。");
+  }
+
+  let plates = 0;
+  try {
+    const anchors = pickPlateAnchors(work.content, 2);
+    if (/!\[[^\]]*\]\(/.test(work.content)) {
+      notes.push("正文里已有插图，没有重复生成。");
+    } else if (!hasAiCoverConfig()) {
+      notes.push("未配置出图，插图留到配置后再生成。");
+    } else if (anchors.length === 0) {
+      notes.push("正文里没有适合配图的段落。");
+    } else {
+      const dir = plateDir(work.id);
+      fs.mkdirSync(dir, { recursive: true });
+      let content = work.content;
+      let index = 1;
+      for (const anchor of anchors) {
+        const bytes = await generateSceneImage(platePrompt(anchor, work.kind));
+        if (!bytes) continue;
+        const name = `${String(index).padStart(2, "0")}.${imageExtension(bytes)}`;
+        fs.writeFileSync(path.join(dir, name), bytes);
+        content = insertPlateAfter(content, anchor, `![场景](/user-plates/${work.id}/${name})`);
+        index += 1;
+        plates += 1;
+      }
+      if (content !== work.content) {
+        replaceWorkContent(work.id, {
+          title: work.title,
+          kind: work.kind,
+          category: work.category,
+          summary: work.summary,
+          content,
+          wordCount: countWords(content),
+        });
+      }
+      notes.push(plates > 0 ? `已按正文插入 ${plates} 张插图。` : "插图接口没有返回图片。");
+    }
+  } catch (error) {
+    console.error("[review] plates failed", workId, error instanceof Error ? error.message : error);
+    notes.push("插图生成中断。");
+  }
+
+  const saved: Review = {
+    ...review,
+    advice: [...notes, ...review.advice].filter(Boolean).slice(0, 3),
+  };
+  const updated = updateWorkReview(work.id, { review: saved, status });
+  if (!updated.ok) return { ok: false as const, error: updated.error };
+
+  return {
+    ok: true as const,
+    workId: work.id,
+    title: work.title,
+    status,
+    score: saved.score,
+    grade: saved.grade,
+    cover,
+    plates,
+  };
+}

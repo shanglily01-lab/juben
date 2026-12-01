@@ -11,6 +11,7 @@
     "start": "next start -H 0.0.0.0 -p 3000",
     "icons": "node scripts/make-icons.mjs",
     "check:seed": "node --experimental-strip-types scripts/check-seed.ts",
+    "review:pending": "node --experimental-strip-types scripts/review-pending.ts",
     "test": "vitest run"
   },
   "dependencies": {
