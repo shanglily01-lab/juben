@@ -35,7 +35,7 @@ function hasRasterCover(workId: number) {
 }
 
 /**
- * 管理员审核一篇稿：打分、生成封面、按正文插入最多两张插图。
+ * 管理员审核一篇稿：打分、生成封面，并在写了身体细节的章节各插一张图。
  * 达到分数仍保持待审，由管理员决定上架；已上架的不会被退回书库。
  */
 export async function runWorkReview(workId: number) {
@@ -92,13 +92,11 @@ export async function runWorkReview(workId: number) {
 
   let plates = 0;
   try {
-    const anchors = pickPlateAnchors(work.content, 2);
-    if (/!\[[^\]]*\]\(/.test(work.content)) {
-      notes.push("正文里已有插图，没有重复生成。");
-    } else if (!hasAiCoverConfig()) {
+    const anchors = pickPlateAnchors(work.content, 8);
+    if (!hasAiCoverConfig()) {
       notes.push("未配置出图，插图留到配置后再生成。");
     } else if (anchors.length === 0) {
-      notes.push("正文里没有适合配图的段落。");
+      notes.push("没有需要配图的香艳章节。已有插图的章节不会重复生成。");
     } else {
       const dir = plateDir(work.id);
       fs.mkdirSync(dir, { recursive: true });

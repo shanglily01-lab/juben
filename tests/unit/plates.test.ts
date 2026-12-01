@@ -18,12 +18,30 @@ describe("续传与插图锚点", () => {
     expect(merged).not.toContain("## 续写");
   });
 
-  it("挑两段互不相邻的正文，已有插图则跳过", () => {
-    const markdown = ["开篇很短。", scene, "过渡。".repeat(20), `${scene}夜里窗还开着。`].join("\n\n");
-    const anchors = pickPlateAnchors(markdown, 2);
-    expect(anchors.length).toBeGreaterThan(0);
-    expect(anchors.length).toBeLessThanOrEqual(2);
-    expect(pickPlateAnchors(`${markdown}\n\n![场景](/user-plates/1/01.png)`)).toEqual([]);
+  it("只在写了身体细节的章节配图，酒和衣的章节不配", () => {
+    const intimate = "她含住他的阴茎，乳尖抵着他的胸口，阴户已经湿了，他又往里抽插。".repeat(2);
+    const markdown = [
+      "## 第一集 · 温酒",
+      "",
+      scene,
+      "",
+      "## 第二集 · 交合",
+      "",
+      intimate,
+      "",
+      "## 第三集 · 分别",
+      "",
+      scene,
+    ].join("\n");
+    const anchors = pickPlateAnchors(markdown);
+    expect(anchors).toEqual([intimate]);
+  });
+
+  it("已有插图的香艳章节跳过，另一集仍然配", () => {
+    const first = "她含住他的阴茎，乳尖抵着他的胸口，阴户已经湿了，他又往里抽插。".repeat(2);
+    const second = "她再次含住他的阴茎，乳尖被他吮吸，阴户吞进了一次深入的抽插。".repeat(2);
+    const markdown = ["## 第一集", "", first, "", "![场景](/user-plates/1/01.png)", "", "## 第二集", "", second].join("\n");
+    expect(pickPlateAnchors(markdown)).toEqual([second]);
   });
 
   it("插图插在对应段落后面", () => {

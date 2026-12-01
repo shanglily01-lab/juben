@@ -1,28 +1,39 @@
 import type { Kind } from "@/lib/types";
 
-const SCENE = /吻|唇|衣|带|灯|酒|床|怀|肩|夜|窗|门|袖|发|腰|喘|乳|裸/;
+const INTIMATE = "阴茎|阴户|阴唇|阴蒂|乳尖|交合|抽插|插入|吮吸|含住";
 
-/** 从正文里挑最多两段适合配图的段落。已有插图时不再挑，避免重复插入。 */
-export function pickPlateAnchors(markdown: string, limit = 2) {
-  if (/!\[[^\]]*\]\(/.test(markdown)) return [];
-  const parts = markdown.split(/\n\s*\n/);
-  const candidates = parts
-    .map((part, index) => ({ text: part.trim(), index }))
-    .filter((part) => part.text.length >= 40 && !part.text.startsWith("#") && !part.text.startsWith("!"));
-  const ranked = candidates
-    .map((part) => ({
-      ...part,
-      score: (SCENE.test(part.text) ? 3 : 0) + Math.min(part.text.length, 400) / 200,
-    }))
-    .sort((a, b) => b.score - a.score || a.index - b.index);
+/** 每个写了身体细节的章节配一段。只写酒、衣、灯的章节不配。已有插图的章节跳过。 */
+export function pickPlateAnchors(markdown: string, limit = 8) {
+  const text = markdown.replace(/\r\n/g, "\n");
+  const headings = [...text.matchAll(/^##\s+.+$/gm)];
+  const sections = headings.length
+    ? headings.map((heading, index) => {
+        const start = heading.index ?? 0;
+        const end = index + 1 < headings.length ? (headings[index + 1].index ?? text.length) : text.length;
+        return text.slice(start, end);
+      })
+    : [text];
 
-  const picked: typeof ranked = [];
-  for (const item of ranked) {
-    if (picked.some((chosen) => Math.abs(chosen.index - item.index) < 2)) continue;
-    picked.push(item);
+  const picked: { text: string; at: number }[] = [];
+  let cursor = 0;
+  for (const section of sections) {
+    const sectionAt = text.indexOf(section, cursor);
+    cursor = sectionAt + section.length;
+    if (/!\[[^\]]*\]\(/.test(section) || !new RegExp(INTIMATE).test(section)) continue;
+    let best: { text: string; score: number; at: number } | undefined;
+    for (const part of section.split(/\n\s*\n/)) {
+      const body = part.trim();
+      if (body.length < 40 || body.startsWith("#") || body.startsWith("!")) continue;
+      const hits = body.match(new RegExp(INTIMATE, "g"))?.length ?? 0;
+      if (hits === 0) continue;
+      const score = hits * 10 + Math.min(body.length, 400) / 200;
+      const at = text.indexOf(body, sectionAt);
+      if (!best || score > best.score) best = { text: body, score, at };
+    }
+    if (best) picked.push(best);
     if (picked.length >= limit) break;
   }
-  return picked.sort((a, b) => a.index - b.index).map((item) => item.text);
+  return picked.sort((a, b) => a.at - b.at).map((item) => item.text);
 }
 
 export function insertPlateAfter(markdown: string, anchor: string, image: string) {
