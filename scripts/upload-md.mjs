@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * 批量上传 Markdown 到 /api/upload/md（无需 Token / 用户）
+ * 批量上传已经写好的 Markdown。写小说用 scripts/batch-novels.mjs。
+ * 本接口默认直接挂到主账号并上架。正文里带 review 标记时改为待审，出图留给审核。
  *
  * 用法：
  *   ORIGIN=https://dahuangshu.vip KIND=script node scripts/upload-md.mjs ./剧本目录

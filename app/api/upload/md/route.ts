@@ -53,16 +53,17 @@ export async function GET() {
 
 async function readPayload(
   req: Request,
-): Promise<{ content: string; kind?: Kind; error?: string }> {
+): Promise<{ content: string; kind?: Kind; review?: boolean; error?: string }> {
   const type = (req.headers.get("content-type") || "").toLowerCase();
   const headerKind = parseKind(req.headers.get("x-kind") || "");
   const urlKind = parseKind(new URL(req.url).searchParams.get("kind") || "");
 
   if (type.includes("application/json")) {
-    const body = (await req.json().catch(() => null)) as { content?: string; kind?: string } | null;
+    const body = (await req.json().catch(() => null)) as { content?: string; kind?: string; review?: boolean } | null;
     return {
       content: String(body?.content || ""),
       kind: parseKind(body?.kind) || headerKind || urlKind,
+      review: body?.review === true,
     };
   }
 
@@ -121,6 +122,7 @@ export async function POST(req: Request) {
   const result = await publishMarkdownForUser(author, parsed.content, {
     bypassAuthorLimit: true,
     kind: parsed.kind,
+    queueForReview: parsed.review === true,
   });
   if (!result.ok) {
     const status =

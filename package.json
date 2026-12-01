@@ -12,6 +12,7 @@
     "icons": "node scripts/make-icons.mjs",
     "check:seed": "node --experimental-strip-types scripts/check-seed.ts",
     "review:pending": "node --experimental-strip-types scripts/review-pending.ts",
+    "novels:batch": "node scripts/batch-novels.mjs",
     "test": "vitest run"
   },
   "dependencies": {
