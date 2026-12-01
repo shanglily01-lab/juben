@@ -808,7 +808,7 @@ button.buyout-done,
   width: 100%;
   height: auto;
   aspect-ratio: 3 / 4;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 12px;
   background: #1c1714;
 }
@@ -993,8 +993,7 @@ button.buyout-done,
   display: flex;
   flex-direction: column;
   width: min(100%, 680px);
-  height: min(72vh, 760px);
-  min-height: 460px;
+  height: auto;
   margin: 0 auto;
   background:
     linear-gradient(180deg, rgba(255, 252, 247, 0.55), transparent 72px),
@@ -1003,17 +1002,17 @@ button.buyout-done,
   box-shadow:
     inset 0 0 0 1px rgba(120, 80, 20, 0.08),
     0 16px 24px rgba(60, 40, 10, 0.16);
-  overflow: hidden;
+  overflow: visible;
 }
 .book-prose .scene-plate {
-  width: auto;
-  margin: 0.15em auto 0.2em;
+  width: min(100%, 420px);
+  margin: 0.35em auto 0.45em;
 }
 .book-prose .scene-plate img {
-  width: auto;
+  width: 100%;
   max-width: 100%;
-  height: min(34vh, 300px);
-  aspect-ratio: auto;
+  height: auto;
+  aspect-ratio: 3 / 4;
   object-fit: contain;
   margin: 0 auto;
   background:
@@ -1022,10 +1021,9 @@ button.buyout-done,
 }
 .book-text {
   position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding: 28px 26px 6px 22px;
+  flex: 0 0 auto;
+  overflow: visible;
+  padding: 28px 26px 8px 22px;
 }
 .book-prose {
   font-family: var(--serif);
@@ -1098,13 +1096,10 @@ button.buyout-done,
 }
 @media (max-width: 720px) {
   .book-stage { padding: 10px 8px 10px; }
-  .book-page {
-    height: min(68vh, 760px);
-    min-height: 420px;
-  }
-  .book-text { padding: 16px 12px 4px 12px; }
+  .book-page { height: auto; }
+  .book-text { padding: 16px 12px 8px 12px; }
   .book-prose { font-size: 0.95rem; line-height: 1.8; }
-  .book-prose .scene-plate img { height: min(30vh, 240px); }
+  .book-prose .scene-plate { width: min(100%, 360px); }
   .book-turn { grid-template-columns: 1fr; }
   .book-turn .btn,
   .book-turn > a.btn,

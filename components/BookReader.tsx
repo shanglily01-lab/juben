@@ -12,6 +12,16 @@ function signatureOf(pages: number[][]) {
   return pages.map((group) => group.join(",")).join("|");
 }
 
+/** 分页用的目标高度。页面本身按内容增高，这里只决定从哪里换页。 */
+function pageCapacity(text: HTMLElement) {
+  const style = getComputedStyle(text);
+  const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  const narrow = window.matchMedia("(max-width: 720px)").matches;
+  const vh = window.innerHeight || 800;
+  const target = narrow ? vh * 0.72 : Math.min(vh * 0.78, 880);
+  return Math.max(280, Math.round(target - padY));
+}
+
 export function BookReader({
   markdown,
   chapterTitle,
@@ -47,9 +57,14 @@ export function BookReader({
       const style = getComputedStyle(text);
       const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
       const width = Math.max(0, text.clientWidth - padX);
-      const max = text.clientHeight;
+      const max = pageCapacity(text);
       if (width < 8 || max < 8) return;
       measure.style.width = `${width}px`;
+      measure.querySelectorAll("img").forEach((img) => {
+        if (img.complete) return;
+        img.addEventListener("load", measureNow, { once: true });
+        img.addEventListener("error", measureNow, { once: true });
+      });
       const heights = [...measure.children].map((node) => (node as HTMLElement).offsetHeight);
       const tooTall = heights.findIndex((height) => height > max + 1);
       if (tooTall >= 0) {
@@ -72,9 +87,11 @@ export function BookReader({
     measureNow();
     const observer = new ResizeObserver(measureNow);
     observer.observe(text);
+    window.addEventListener("resize", measureNow);
     const fonts = document.fonts?.ready.then(measureNow);
     return () => {
       observer.disconnect();
+      window.removeEventListener("resize", measureNow);
       void fonts;
     };
   }, [blocks]);
