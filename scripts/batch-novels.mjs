@@ -8,19 +8,21 @@
  *
  * 用法：
  *   npm run novels:batch
- *   npm run novels:batch -- --upload
  *
  * 写正文需要 AI_API_KEY（AI_BASE_URL / AI_MODEL 可选）。
- * 加 --upload 会送进待审。封面和插图在服务端审核时生成。
+ * 写完默认上传到 https://dahuangshu.vip ，进入待审。封面和插图在服务端审核时生成。
  * 成品在 content/generated/<slug>/ 。
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const serverEnv = process.env.ENV_FILE || "/etc/dahuangshu.env";
 loadEnv(path.join(root, ".env.local"));
 loadEnv(path.join(root, ".env"));
+const serverEnvState = loadEnv(serverEnv);
 
 const positions = [
   { key: "front", label: "正面相拥进入" },
@@ -31,19 +33,24 @@ const positions = [
 
 const args = parseArgs(process.argv.slice(2));
 const episodes = randomInt(30, 80);
-const shouldUpload = Boolean(args.upload);
+const shouldUpload = args["no-upload"] !== true;
 const chatKey = process.env.AI_API_KEY?.trim() || "";
 
 if (!chatKey) {
-  console.error("缺少 AI_API_KEY。写正文需要在 .env.local 里配置对话模型。");
+  console.error("缺少 AI_API_KEY。写正文需要对话模型密钥。");
+  if (serverEnvState === "unreadable") {
+    console.error(`当前用户读不到 ${serverEnv}。网站服务能读到，手动执行的命令不会自动带上。`);
+    console.error("在服务器上请用：sudo node scripts/batch-novels.mjs --upload");
+  } else if (serverEnvState === "missing") {
+    console.error(`没有读到 .env.local、.env，也没有 ${serverEnv}。`);
+  }
   process.exit(1);
 }
 
 const outline = await createOutline(episodes);
 assertAdults(outline);
 const slug = slugify(outline.title);
-const dir = path.join(root, "content", "generated", slug);
-fs.mkdirSync(dir, { recursive: true });
+const dir = makeOutputDir(slug);
 
 console.log(`《${outline.title}》 ${outline.setting} · ${outline.woman.name}${outline.woman.age} / ${outline.man.name}${outline.man.age} · ${episodes} 集`);
 
@@ -74,7 +81,7 @@ fs.writeFileSync(path.join(dir, "outline.json"), JSON.stringify(outline, null, 2
 console.log(`正文 ${mdFile}`);
 
 if (shouldUpload) {
-  const origin = (process.env.ORIGIN || "http://127.0.0.1:3000").replace(/\/$/, "");
+  const origin = (process.env.ORIGIN || process.env.APP_ORIGIN || "https://dahuangshu.vip").replace(/\/$/, "");
   const res = await fetch(`${origin}/api/upload/md`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -227,6 +234,20 @@ function slugify(title) {
   return cleaned || `novel-${Date.now()}`;
 }
 
+function makeOutputDir(slug) {
+  const preferred = path.join(process.env.NOVEL_OUT_DIR || path.join(root, "content", "generated"), slug);
+  try {
+    fs.mkdirSync(preferred, { recursive: true });
+    return preferred;
+  } catch (error) {
+    if (!error || (error.code !== "EACCES" && error.code !== "EPERM")) throw error;
+  }
+  const fallback = path.join(os.homedir(), "dahuangshu-novels", slug);
+  fs.mkdirSync(fallback, { recursive: true });
+  console.log(`项目目录不可写，稿子改存到 ${fallback}`);
+  return fallback;
+}
+
 function parseArgs(list) {
   const out = {};
   for (let i = 0; i < list.length; i += 1) {
@@ -244,12 +265,18 @@ function parseArgs(list) {
 }
 
 function loadEnv(file) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf8").split(/\n/)) {
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    return error && error.code === "ENOENT" ? "missing" : "unreadable";
+  }
+  for (const line of text.split(/\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) continue;
     const index = trimmed.indexOf("=");
     const key = trimmed.slice(0, index).trim();
     if (!process.env[key]) process.env[key] = trimmed.slice(index + 1).trim();
   }
+  return "ok";
 }
