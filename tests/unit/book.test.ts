@@ -1,20 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { bookBlocks, extractBookPlate, halveBlock, packByHeight } from "@/lib/book";
+import { bookBlocks, halveBlock, packByHeight, sanitizeBookMarkdown } from "@/lib/book";
 
 describe("book pages", () => {
-  it("lifts the first safe image out of the prose", () => {
-    const plate = extractBookPlate("窗前\n\n![雪](https://example.com/snow.png)\n\n她没有点灯。");
-    expect(plate.image).toBe("https://example.com/snow.png");
-    expect(plate.markdown).toContain("窗前");
-    expect(plate.markdown).toContain("她没有点灯。");
-    expect(plate.markdown).not.toContain("![雪]");
+  it("keeps a safe illustration where the scene is", () => {
+    const markdown = "窗前\n\n![雪](https://example.com/snow.png)\n\n她没有点灯。";
+    expect(sanitizeBookMarkdown(markdown)).toBe(markdown);
   });
 
   it("drops unsafe images and keeps the prose", () => {
-    const plate = extractBookPlate("开头\n\n![x](javascript:alert(1))\n\n结尾");
-    expect(plate.image).toBeNull();
-    expect(plate.markdown).toBe("开头\n\n结尾");
+    expect(sanitizeBookMarkdown("开头\n\n![x](javascript:alert(1))\n\n结尾")).toBe("开头\n\n结尾");
   });
 
   it("splits blank lines into blocks and packs them by height", () => {
@@ -32,5 +27,6 @@ describe("book pages", () => {
     expect(halves?.[0].endsWith("。")).toBe(true);
     expect(halves?.[1].length).toBeGreaterThan(8);
     expect(halveBlock("太短。")).toBeNull();
+    expect(halveBlock("![镜前](/plates/lianhuan/01.jpg)")).toBeNull();
   });
 });

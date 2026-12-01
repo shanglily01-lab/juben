@@ -1,23 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { proseMarkdownComponents } from "@/components/prose";
 import { bookBlocks, halveBlock, packByHeight } from "@/lib/book";
 import { safeMarkdownUrl } from "@/lib/format";
-
-const components = {
-  img: () => null,
-  a: ({ href, children }: { href?: string; children?: ReactNode }) =>
-    href ? (
-      <a href={href} rel="noreferrer noopener" target="_blank">
-        {children}
-      </a>
-    ) : (
-      <>{children}</>
-    ),
-};
 
 function signatureOf(pages: number[][]) {
   return pages.map((group) => group.join(",")).join("|");
@@ -25,14 +14,12 @@ function signatureOf(pages: number[][]) {
 
 export function BookReader({
   markdown,
-  plateSrc,
   chapterTitle,
   cut,
   prevChapterHref,
   nextChapterHref,
 }: {
   markdown: string;
-  plateSrc: string;
   chapterTitle: string;
   cut: boolean;
   prevChapterHref?: string;
@@ -43,15 +30,13 @@ export function BookReader({
   const [blocks, setBlocks] = useState<string[]>(() => bookBlocks(markdown));
   const [pages, setPages] = useState<number[][]>(() => [blocks.map((_, index) => index)]);
   const [page, setPage] = useState(0);
-  const [plateFailed, setPlateFailed] = useState(false);
 
   useEffect(() => {
     const next = bookBlocks(markdown);
     setBlocks(next);
     setPages([next.map((_, index) => index)]);
     setPage(0);
-    setPlateFailed(false);
-  }, [markdown, plateSrc]);
+  }, [markdown]);
 
   useLayoutEffect(() => {
     const text = textRef.current;
@@ -158,26 +143,12 @@ export function BookReader({
 
   return (
     <div className="book-stage">
-      <div className="book-spread" role="group" aria-label="打开的书">
-        <figure className="book-leaf verso">
-          {plateFailed ? (
-            <div className="book-plate book-plate-fallback">
-              <p>{chapterTitle}</p>
-            </div>
-          ) : (
-            <div className="book-plate">
-              <img src={plateSrc} alt="" onError={() => setPlateFailed(true)} />
-            </div>
-          )}
-          <figcaption>{chapterTitle}</figcaption>
-        </figure>
-        <div className="book-gutter" aria-hidden />
-        <article className="book-leaf recto" aria-label="正文">
+      <article className="book-page" aria-label="正文">
           <div className="book-text book-prose" ref={textRef}>
             <div className="book-measure book-prose" ref={measureRef} aria-hidden>
               {blocks.map((block, index) => (
                 <div className="book-block" key={`${index}-${block.slice(0, 24)}`}>
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={components}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={proseMarkdownComponents}>
                     {block}
                   </ReactMarkdown>
                 </div>
@@ -186,7 +157,7 @@ export function BookReader({
             {visible.length ? (
               visible.map((block, index) => (
                 <div className="book-block" key={`${safePage}-${index}`}>
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={components}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={proseMarkdownComponents}>
                     {block}
                   </ReactMarkdown>
                 </div>
@@ -199,8 +170,7 @@ export function BookReader({
           <p className="book-folio">
             {cut ? "试读" : `${safePage + 1} / ${total}`}
           </p>
-        </article>
-      </div>
+      </article>
       <div className="book-turn">
         {prevControl}
         <p>

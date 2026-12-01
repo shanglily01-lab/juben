@@ -12,7 +12,7 @@ import { Reader } from "@/components/Reader";
 import { ReviewCard } from "@/components/ReviewCard";
 import { WorkPurchase } from "@/components/WorkPurchase";
 import { getCurrentUser, isAdminUser } from "@/lib/auth";
-import { extractBookPlate } from "@/lib/book";
+import { sanitizeBookMarkdown } from "@/lib/book";
 import { categoryName } from "@/lib/categories";
 import { coverSrc, hasAiCoverConfig } from "@/lib/cover";
 import {
@@ -92,7 +92,7 @@ export default async function WorkPage({
   const markdown = buyoutTaken && !canRead ? "" : canRead ? current.body : previewMarkdown(current.body);
   const isNovel = work.kind === "novel";
   const unit = isNovel ? "章" : "集";
-  const plate = extractBookPlate(markdown);
+  const body = sanitizeBookMarkdown(markdown);
   const discussions =
     work.status === "published" ? listDiscussionsByWork(work.id, 40) : [];
   const discussionCount = work.status === "published" ? countDiscussionsByWork(work.id) : 0;
@@ -202,24 +202,16 @@ export default async function WorkPage({
                 </p>
               ) : null}
               <NoCopy enabled={canRead && work.price > 0 && !isAuthor}>
-                {isNovel && plate ? (
+                {isNovel ? (
                   <BookReader
-                    markdown={plate.markdown}
-                    plateSrc={plate.image || coverSrc(work.id)}
+                    markdown={body}
                     chapterTitle={episodes.length > 1 ? current.title : work.title}
                     cut={!canRead}
                     prevChapterHref={canRead && prev ? `/works/${work.id}?ep=${ep - 1}` : undefined}
                     nextChapterHref={canRead && next ? `/works/${work.id}?ep=${ep + 1}` : undefined}
                   />
                 ) : (
-                  <>
-                    {plate.image ? (
-                      <figure className="episode-plate">
-                        <img src={plate.image} alt="" />
-                      </figure>
-                    ) : null}
-                    <Reader markdown={plate.markdown} cut={!canRead} />
-                  </>
+                  <Reader markdown={body} cut={!canRead} />
                 )}
               </NoCopy>
               {canRead ? (

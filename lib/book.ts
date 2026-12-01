@@ -21,24 +21,29 @@ function readImage(text: string, from = 0) {
   return null;
 }
 
-/** 取出正文里的第一张配图，并从右页正文里拿掉全部图片。 */
-export function extractBookPlate(markdown: string) {
-  const text = String(markdown || "").replace(/\r\n/g, "\n");
-  let image = "";
-  let cleaned = text;
+/** 丢掉不安全的图片地址，香艳场景里的插图留在原文位置。 */
+export function sanitizeBookMarkdown(markdown: string) {
+  let text = String(markdown || "").replace(/\r\n/g, "\n");
+  let cursor = 0;
   let guard = 0;
-  while (guard < 20) {
-    const found = readImage(cleaned);
+  let removed = false;
+  while (guard < 40) {
+    const found = readImage(text, cursor);
     if (!found) break;
-    if (!image) image = safeMarkdownUrl(found.url);
-    cleaned = `${cleaned.slice(0, found.at)}${cleaned.slice(found.at + found.raw.length)}`;
+    if (!safeMarkdownUrl(found.url)) {
+      text = `${text.slice(0, found.at)}${text.slice(found.at + found.raw.length)}`;
+      cursor = found.at;
+      removed = true;
+    } else {
+      cursor = found.at + found.raw.length;
+    }
     guard += 1;
   }
-  cleaned = cleaned
+  if (!removed) return text.trim();
+  return text
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return { image: image || null, markdown: cleaned };
 }
 
 /** 按空行拆成可分页的块。 */
@@ -53,6 +58,7 @@ export function bookBlocks(markdown: string) {
 /** 一块太高时，从句读处切开。切不开则返回 null。 */
 export function halveBlock(block: string): [string, string] | null {
   const trimmed = block.trim();
+  if (trimmed.startsWith("![")) return null;
   if (trimmed.length < 24) return null;
   const marks = [...trimmed.matchAll(/[。！？!?；;]/g)];
   const usable = marks.filter((mark) => {
