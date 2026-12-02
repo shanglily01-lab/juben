@@ -27,10 +27,10 @@ loadEnv(path.join(root, ".env"));
 const serverEnvState = loadEnv(serverEnv);
 
 const positions = [
-  { key: "front", label: "前面抱着进入", mark: /抱|正面/ },
-  { key: "behind", label: "从后面进入", mark: /后面|身后/ },
-  { key: "lap", label: "坐在怀里进入", mark: /怀里/ },
-  { key: "side", label: "侧身进入", mark: /侧/ },
+  { key: "front", label: "前面抱着进入", mark: /抱|搂|正面|面对面|胸贴|环住/ },
+  { key: "behind", label: "从后面进入", mark: /后面|身后|背对|从后/ },
+  { key: "lap", label: "坐在怀里进入", mark: /怀里|跨坐|坐上/ },
+  { key: "side", label: "侧身进入", mark: /侧身|侧躺|侧过|一侧/ },
 ];
 
 const args = parseArgs(process.argv.slice(2));
@@ -62,20 +62,24 @@ for (const episode of outline.episodes) {
   let body = "";
   let gaps = [];
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    body = await writeEpisode(outline, episode, previousTail, gaps);
-    const count = countCjk(body);
-    gaps = missingIntimate(body, episode);
+    const draft = await writeEpisode(outline, episode, previousTail, gaps);
+    const count = countCjk(draft);
+    gaps = missingIntimate(draft, episode);
+    if (betterDraft(draft, body, episode)) body = draft;
     if (count >= 1000 && gaps.length === 0) break;
     const reason = [
       count < 1000 ? `只有 ${count} 字` : "",
       gaps.length ? `缺 ${gaps.join("、")}` : "",
     ].filter(Boolean).join("，");
     console.log(`  第 ${episode.n} 集${reason}，重写（${attempt}/3）`);
-    body = "";
   }
-  if (countCjk(body) < 1000 || missingIntimate(body, episode).length > 0) {
-    console.error(`第 ${episode.n} 集三次仍未写满 1000 字或香艳细节，停止。`);
+  gaps = missingIntimate(body, episode);
+  if (countCjk(body) < 1000) {
+    console.error(`第 ${episode.n} 集三次都不足 1000 字，停止。`);
     process.exit(1);
+  }
+  if (gaps.length > 0) {
+    console.log(`  第 ${episode.n} 集仍缺 ${gaps.join("、")}，留下最完整的一稿继续。`);
   }
   written.push({ ...episode, body });
   previousTail = body.replace(/\s+/g, "").slice(-180);
@@ -125,7 +129,7 @@ async function createOutline(count) {
         "JSON 字段：title，summary（80字内），setting（你选定的时代、地点、衣着），woman{name,age}，man{name,age}，episodes。",
         "episodes 每项：n，title，beat（这一集发生什么），sensual（布尔），position（可空）。",
         `这几集必须 sensual=true，并分别承担一个姿势，细节要够写满一整场：${slots.map((slot) => `第${slot.n}集=${slot.label}`).join("；")}。`,
-        "香艳集的 beat 要留下酒、宽衣、眼神和半推半就的过程，再进入指定姿势。其余集推进人物和关系，不要集集都是床戏。",
+        "香艳集必须是两人独处、双方都愿意。beat 里先写酒、宽衣、眼神和害羞的停顿，再进入指定姿势。打斗、夜袭、劫持写在别的集，不要写成强迫。其余集推进人物和关系，不要集集都是床戏。",
       ].join("\n"),
     },
   ]);
@@ -153,12 +157,12 @@ async function writeEpisode(book, episode, previousTail, gaps) {
   const intimate = episode.sensual
     ? [
         "这一集是香艳场。下面每一层都要写成看得见的细节，不能跳过，不能用隐语代替身体：",
-        "1. 先写酒：谁斟、酒气和温度。再写衣服的层次、布料和解开的手感。再写眼神停在哪里。再写半推半就：推是害羞和停顿，就之前两个人都已经愿意。要细、要慢。",
+        "1. 先写酒：谁斟、酒气和温度。再写衣服的层次、布料和解开的手感。再写眼神停在哪里。再写害羞的停顿：她可以脸红、顿住、偏过头，然后自己靠近。这是愿意，不是被逼。要细、要慢。",
         "2. 然后才写交合。动作要连续：谁的手在哪、身体怎么摆、进到哪里、怎么抽送。男女的姿势不能只点名，要写清重量、深浅和停顿。",
         "3. 声音要详尽：喘息、出声、哼叫，以及肉体和水声。不要只用“一声呻吟”带过。",
         "4. 身体必须直接写出这些词，并写它们当下的状态：阴茎、阴户、阴唇、乳房、乳尖。还要写含、吃、吮，嘴落在哪里、含到哪里、吮出什么声音。",
         `5. ${poseBrief(episode.position)}`,
-        "两个人都是愿意的成年人。不要写未成年，不要写强迫。",
+        "两个人都是愿意的成年人。若这一集的情节里有打斗或夜袭，先把危险写完，交合放在两人已经安全之后。不要写未成年，不要写强迫。",
         gaps?.length ? `上一稿漏了：${gaps.join("、")}。这一稿必须补上。` : "",
       ].filter(Boolean).join("\n")
     : "这一集以情节和人物为主。可以有欲念和余温，但不要再铺一整场床戏。";
@@ -185,7 +189,7 @@ async function writeEpisode(book, episode, previousTail, gaps) {
 
 function poseBrief(position) {
   const detail = {
-    "前面抱着进入": "这一集的姿势是前面抱着进入，也就是面对面抱着插入。写清她的腿盘在哪里，他的手臂托在哪里，胸口如何相贴。阴茎从正面进入阴户，进多少、停在哪里、怎么抽送，都要看见。",
+    "前面抱着进入": "这一集是面对面的姿势。写出他抱着或搂着她，胸贴着胸，她的腿盘在哪里，他的手臂托在哪里。阴茎从正面进入阴户，进多少、停在哪里、怎么抽送，都要看见。",
     "从后面进入": "这一集的姿势是从后面进入。写清谁背对谁，腰、臀和膝怎么摆，他的手按在腰上还是握住乳房。阴茎从后方进入阴户，进出的深浅、相贴的声音要写清。",
     "坐在怀里进入": "这一集的姿势是女子坐在他怀里进入。写清她如何跨坐、手扶在哪里、自己往下坐到什么程度，他的手臂如何托着她。乳房在他眼前，要写含和吮。阴茎被她坐进阴户，起落和床榻的响声要写清。",
     "侧身进入": "这一集的姿势是侧身进入。两人侧躺面对面，写清哪条腿抬起、手臂从哪里揽住。阴茎从侧面进入阴户，贴着的呼吸、细碎的声音和进到哪里要写清。",
@@ -200,17 +204,29 @@ function missingIntimate(body, episode) {
   const checks = [
     ["酒", /酒/],
     ["衣", /衣/],
-    ["眼神", /眼神|目光/],
-    ["半推半就", /半推半就/],
+    ["眼神", /眼神|目光|眼里|眼中|眼睛|对视/],
+    ["半推半就", /半推半就|害羞|脸红|偏过|迟疑|顿住|顿了|停住|不肯立刻|又靠|依偎/],
     ["阴茎", /阴茎/],
     ["阴户", /阴户/],
     ["乳房", /乳房/],
-    ["含或吃", /含|吃/],
-    ["吮", /吮/],
+    ["含或吃", /含|吃|舔/],
+    ["吮", /吮|吸|舔|含着|含住/],
     ["声音", /喘|叫|哼|啊/],
     [episode.position || "姿势", pose?.mark || /进入/],
   ];
   return checks.filter(([, pattern]) => !pattern.test(text)).map(([name]) => name);
+}
+
+function betterDraft(next, current, episode) {
+  if (!current) return true;
+  const nextCount = countCjk(next);
+  const currentCount = countCjk(current);
+  const nextMissing = missingIntimate(next, episode).length;
+  const currentMissing = missingIntimate(current, episode).length;
+  if (nextCount >= 1000 && currentCount < 1000) return true;
+  if (nextCount < 1000 && currentCount >= 1000) return false;
+  if (nextMissing !== currentMissing) return nextMissing < currentMissing;
+  return nextCount > currentCount;
 }
 
 function positionSlots(count) {
