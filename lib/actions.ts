@@ -147,15 +147,18 @@ export async function uploadAction(_prev: ActionState, formData: FormData): Prom
   if (!user) return { error: "请先登录再投稿" };
 
   const kindRaw = text(formData, "kind");
+  const workIdRaw = Number(text(formData, "workId"));
+  if (!workIdRaw && kindRaw === "script") {
+    return { error: "现在只收小说" };
+  }
   if (kindRaw && kindRaw !== "script" && kindRaw !== "novel") {
-    return { error: "请选择短剧或小说" };
+    return { error: "请选择小说" };
   }
 
-  const workIdRaw = Number(text(formData, "workId"));
   const result = workIdRaw
     ? await appendMarkdownForUser(user, workIdRaw, text(formData, "content"))
     : await publishMarkdownForUser(user, text(formData, "content"), {
-        kind: kindRaw || undefined,
+        kind: "novel",
         queueForReview: true,
       });
   if (!result.ok) return { error: result.error };

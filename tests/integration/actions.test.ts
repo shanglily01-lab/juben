@@ -261,6 +261,9 @@ describe("签到、充值、解锁、投稿", () => {
     const script = readSeedWorks().find((work) => work.kind === "script");
     expect(script).toBeTruthy();
     if (!script) return;
+    expect((await uploadAction(empty, form({ content: script.content, kind: "script" }))).error).toBe(
+      "现在只收小说",
+    );
     const uploaded = await redirectUrl(() => uploadAction(empty, form({ content: script.content })));
     const workId = Number(uploaded.replace("/works/", ""));
     const detail = getWorkDetail(workId);
@@ -304,7 +307,7 @@ describe("签到、充值、解锁、投稿", () => {
     expect(script).toBeTruthy();
     if (!script) return;
     const uploaded = await redirectUrl(() =>
-      uploadAction(empty, form({ content: script.content, kind: "script" })),
+      uploadAction(empty, form({ content: script.content, kind: "novel" })),
     );
     const workId = Number(uploaded.replace("/works/", ""));
     getDb().prepare("UPDATE works SET price = 1, status = 'published' WHERE id = ?").run(workId);
@@ -366,7 +369,7 @@ describe("签到、充值、解锁、投稿", () => {
     expect(script).toBeTruthy();
     if (!script) return;
     const uploaded = await redirectUrl(() =>
-      uploadAction(empty, form({ content: script.content, kind: "script" })),
+      uploadAction(empty, form({ content: script.content, kind: "novel" })),
     );
     const workId = Number(uploaded.replace("/works/", ""));
     const before = getWorkDetail(workId);

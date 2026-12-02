@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { proseMarkdownComponents } from "@/components/prose";
+import { bookMarkdownComponents } from "@/components/prose";
 import { bookBlocks, halveBlock, packByHeight } from "@/lib/book";
 import { safeMarkdownUrl } from "@/lib/format";
 
@@ -48,6 +48,7 @@ export function BookReader({
     setBlocks(next);
     setPages([next.map((_, index) => index)]);
     setPage(0);
+    textRef.current?.closest(".book-stage")?.scrollIntoView({ block: "start" });
   }, [markdown]);
 
   useLayoutEffect(() => {
@@ -166,7 +167,7 @@ export function BookReader({
           <div className="book-measure book-prose" ref={measureRef} aria-hidden>
             {blocks.map((block, index) => (
               <div className="book-block" key={`${index}-${block.slice(0, 24)}`}>
-                <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={proseMarkdownComponents}>
+                <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={bookMarkdownComponents}>
                   {block}
                 </ReactMarkdown>
               </div>
@@ -176,7 +177,7 @@ export function BookReader({
             {visible.length ? (
               visible.map((block, index) => (
                 <div className="book-block" key={`${safePage}-${index}`}>
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={proseMarkdownComponents}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} urlTransform={safeMarkdownUrl} components={bookMarkdownComponents}>
                     {block}
                   </ReactMarkdown>
                 </div>

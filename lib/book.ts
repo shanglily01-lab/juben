@@ -46,6 +46,11 @@ export function sanitizeBookMarkdown(markdown: string) {
     .trim();
 }
 
+/** 整段以引号起头，是对白，阅读时和叙述分开排。 */
+export function isSpeechText(text: string) {
+  return /^[“「『"]/.test(String(text || "").trim());
+}
+
 /** 按空行拆成可分页的块。 */
 export function bookBlocks(markdown: string) {
   return String(markdown || "")

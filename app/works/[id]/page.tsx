@@ -26,7 +26,7 @@ import {
   listDiscussionsByWork,
   recordWorkView,
 } from "@/lib/db";
-import { clampEpisode, splitEpisodes } from "@/lib/episodes";
+import { adjacentEpisode, episodeQuery, readingTotal, resolveEpisode, splitEpisodes } from "@/lib/episodes";
 import { formatDate, formatReads, kindLabel, parseReview, previewMarkdown, priceLabel } from "@/lib/format";
 import { coinLabel, unlockCoinsFromScore } from "@/lib/pricing";
 
@@ -78,18 +78,20 @@ export default async function WorkPage({
   const episodes = splitEpisodes(work.content);
   const query = await searchParams;
   const requested = Number(query.ep || 1);
-  const ep = clampEpisode(requested, episodes.length);
+  const current = resolveEpisode(episodes, requested);
+  const ep = episodeQuery(current);
+  const total = readingTotal(episodes);
+  const firstEp = episodeQuery(resolveEpisode(episodes, 1));
 
-  if (!canRead && ep !== 1) {
-    redirect(`/works/${work.id}?ep=1`);
+  if (!canRead && ep !== firstEp) {
+    redirect(`/works/${work.id}?ep=${firstEp}`);
   }
   if (Number.isFinite(requested) && requested !== ep && canRead) {
     redirect(`/works/${work.id}?ep=${ep}`);
   }
 
-  const current = episodes[ep - 1];
-  const prev = ep > 1 ? episodes[ep - 2] : undefined;
-  const next = ep < episodes.length ? episodes[ep] : undefined;
+  const prev = adjacentEpisode(episodes, current, -1);
+  const next = adjacentEpisode(episodes, current, 1);
   // 被他人买断：不展示正文试读
   const markdown = buyoutTaken && !canRead ? "" : canRead ? current.body : previewMarkdown(current.body);
   const isNovel = work.kind === "novel";
@@ -107,7 +109,7 @@ export default async function WorkPage({
           <div>
             <p className="kicker">
               {kindLabel(work.kind)} · {categoryName(work.category)}
-              {episodes.length > 1 ? ` · 共 ${episodes.length} ${unit}` : ""}
+              {total > 1 ? ` · 共 ${total} ${unit}` : ""}
             </p>
             <h1>{work.title}</h1>
             <div className="meta">
@@ -213,11 +215,12 @@ export default async function WorkPage({
               <NoCopy enabled={canRead && work.price > 0 && !isAuthor}>
                 {isNovel ? (
                   <BookReader
+                    key={ep}
                     markdown={body}
-                    chapterTitle={episodes.length > 1 ? current.title : work.title}
+                    chapterTitle={total > 1 ? current.title : work.title}
                     cut={!canRead}
-                    prevChapterHref={canRead && prev ? `/works/${work.id}?ep=${ep - 1}` : undefined}
-                    nextChapterHref={canRead && next ? `/works/${work.id}?ep=${ep + 1}` : undefined}
+                    prevChapterHref={canRead && prev ? `/works/${work.id}?ep=${episodeQuery(prev)}` : undefined}
+                    nextChapterHref={canRead && next ? `/works/${work.id}?ep=${episodeQuery(next)}` : undefined}
                   />
                 ) : (
                   <Reader markdown={body} cut={!canRead} />
@@ -227,15 +230,15 @@ export default async function WorkPage({
                 <EpisodeNav
                   workId={work.id}
                   current={ep}
-                  total={episodes.length}
+                  total={total}
                   title={current.title}
                   prevTitle={prev?.title}
                   nextTitle={next?.title}
                   unit={unit}
                 />
-              ) : episodes.length > 1 && !buyoutTaken ? (
+              ) : total > 1 && !buyoutTaken ? (
                 <p className="hint episode-lock-hint">
-                  购买后可阅读全部 {episodes.length} {unit}，并用上一{unit} / 下一{unit}翻页。
+                  购买后可阅读全部 {total} {unit}，并用上一{unit} / 下一{unit}翻页。
                 </p>
               ) : null}
             </>

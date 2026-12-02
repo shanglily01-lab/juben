@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { clampEpisode, splitEpisodes } from "@/lib/episodes";
+import {
+  adjacentEpisode,
+  chapterNumber,
+  clampEpisode,
+  readingTotal,
+  resolveEpisode,
+  splitEpisodes,
+} from "@/lib/episodes";
 
 describe("episodes", () => {
   it("keeps whole text as one episode without headings", () => {
@@ -20,5 +27,15 @@ describe("episodes", () => {
     expect(clampEpisode(0, 3)).toBe(1);
     expect(clampEpisode(9, 3)).toBe(3);
     expect(clampEpisode(2.8, 3)).toBe(2);
+  });
+
+  it("opens 第16集 when the file starts with a title block", () => {
+    const list = splitEpisodes("# 盐商秘卷\n\n简介一句。\n\n## 第15集 · 运河夜话\n\n甲\n\n## 第16集 · 船头相拥\n\n乙");
+    expect(chapterNumber("第16集 · 船头相拥")).toBe(16);
+    expect(readingTotal(list)).toBe(16);
+    expect(resolveEpisode(list, 16).title).toContain("第16集");
+    expect(resolveEpisode(list, 16).body).toContain("乙");
+    expect(adjacentEpisode(list, resolveEpisode(list, 16), -1)?.title).toContain("第15集");
+    expect(adjacentEpisode(list, resolveEpisode(list, 15), -1)).toBeUndefined();
   });
 });

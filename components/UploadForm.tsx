@@ -20,7 +20,6 @@ export function UploadForm({
   const [content, setContent] = useState("");
   const [fileName, setFileName] = useState("");
   const [fileError, setFileError] = useState("");
-  const [kind, setKind] = useState<Kind>("script");
   const [mode, setMode] = useState<"new" | "append">(presetId ? "append" : "new");
   const [workId, setWorkId] = useState(presetId ? String(presetId) : "");
 
@@ -41,7 +40,7 @@ export function UploadForm({
   }
 
   const selected = works.find((work) => String(work.id) === workId);
-  const fileKind: Kind = mode === "append" && selected ? selected.kind : kind;
+  const fileKind: Kind = mode === "append" && selected ? selected.kind : "novel";
   const words = countWords(content);
   const tooShort = words > 0 && words < 200;
   const weak = words >= 200 && words < 400;
@@ -86,33 +85,7 @@ export function UploadForm({
         </label>
       ) : null}
 
-      {mode === "new" ? (
-      <fieldset className="kind-picker">
-        <legend>体裁</legend>
-        <label className={`kind-option${kind === "script" ? " on" : ""}`}>
-          <input
-            type="radio"
-            name="kind"
-            value="script"
-            checked={kind === "script"}
-            onChange={() => setKind("script")}
-          />
-          <strong>短剧剧本</strong>
-          <span>分场、对白、△动作</span>
-        </label>
-        <label className={`kind-option${kind === "novel" ? " on" : ""}`}>
-          <input
-            type="radio"
-            name="kind"
-            value="novel"
-            checked={kind === "novel"}
-            onChange={() => setKind("novel")}
-          />
-          <strong>小说</strong>
-          <span>章节叙事、小说正文</span>
-        </label>
-      </fieldset>
-      ) : null}
+      {mode === "new" ? <input type="hidden" name="kind" value="novel" /> : null}
 
       <div className="field">
         <span>{fileKind === "novel" ? "小说文件" : "剧本文件"}（.md，≤5MB）</span>
@@ -123,9 +96,7 @@ export function UploadForm({
         <p className="hint">
           {mode === "append"
             ? "只放新增章节。有二级标题就按标题分集；没有标题会自动补一集「续写」。"
-            : fileKind === "novel"
-            ? "建议用一级标题写书名，正文按章节组织。"
-            : "建议文件内用一级标题写剧名；也可不写，交给 AI 从正文识别。"}
+            : "建议用一级标题写书名，正文用二级标题分章。"}
         </p>
       </div>
 
@@ -139,9 +110,7 @@ export function UploadForm({
           placeholder={
             mode === "append"
               ? "续传的章节。\n\n## 第三集\n\n……"
-              : fileKind === "novel"
-              ? "选好文件后会显示在这里；也可以直接粘贴。\n\n示例：\n# 书名\n\n第一章 …"
-              : "选好文件后会显示在这里；也可以直接粘贴。\n\n示例：\n# 剧名\n\n第一场 …\n△动作\n角色：对白"
+              : "选好文件后会显示在这里；也可以直接粘贴。\n\n示例：\n# 书名\n\n## 第一章\n\n……"
           }
         />
         <p className={`hint${tooShort || tooLong ? " upload-warn" : ""}`}>

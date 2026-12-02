@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bookBlocks, halveBlock, packByHeight, sanitizeBookMarkdown } from "@/lib/book";
+import { bookBlocks, halveBlock, isSpeechText, packByHeight, sanitizeBookMarkdown } from "@/lib/book";
 
 describe("book pages", () => {
   it("keeps a safe illustration where the scene is", () => {
@@ -20,6 +20,12 @@ describe("book pages", () => {
     ]);
     expect(packByHeight([40], 25)).toEqual([[0]]);
     expect(packByHeight([], 25)).toEqual([[]]);
+  });
+
+  it("treats a quoted paragraph as speech", () => {
+    expect(isSpeechText("“太太，船沉了。”")).toBe(true);
+    expect(isSpeechText("「说清楚。」")).toBe(true);
+    expect(isSpeechText("沈玉簪没吭声。她攥着风灯。")).toBe(false);
   });
 
   it("halves a long paragraph on a sentence boundary", () => {
