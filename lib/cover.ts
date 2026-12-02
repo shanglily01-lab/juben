@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { categoryName } from "@/lib/categories";
 import { dataDir } from "@/lib/paths";
+import { coverMoment, frameFor } from "@/lib/scene-brief";
 import type { Kind } from "@/lib/types";
 
 export type CoverInput = {
@@ -192,30 +193,27 @@ export function coverPaths(id: number) {
   };
 }
 
-/** 从简介 + 正文抽出封面用的主剧情提示（不要书名水印）。 */
+const COVER_FRAMES = [
+  "Wide shot: the story's location fills the frame, and the leads stand inside that place.",
+  "The story's key object is large in the foreground; the leads and the place sit behind it.",
+  "Full-length view of the leads wearing the clothes named in the story, in that exact place.",
+  "Seen from a doorway or a street, so the architecture and weather stay visible.",
+];
+
+/** 从简介 + 正文抽出这一篇自己的地点、衣着和事件。不要书名水印，也不要用同一套床帐构图。 */
 export function promptFor(input: CoverInput) {
-  const raw = (input.content ?? "").replace(/\s+/g, " ").trim();
-  const beats = raw
-    .split(/(?<=[。！？\n])/)
-    .map((part) => part.trim())
-    .filter((part) => part.length >= 8)
-    .slice(0, 4)
-    .join("");
-  const plot = (input.summary || beats || input.title).replace(/\s+/g, " ").slice(0, 360);
-  const scene = (beats || raw).slice(0, 420);
-  const form =
-    input.kind === "novel"
-      ? "literary novel book cover illustration, atmospheric, story-driven"
-      : "cinematic short-drama movie poster, photorealistic";
+  const premise = (input.summary || input.title).replace(/\s+/g, " ").trim().slice(0, 180);
+  const moment = coverMoment(input.content || "") || premise;
+  const form = input.kind === "novel" ? "painted novel cover" : "cinematic drama poster";
   return [
-    `Vertical ${form}, no text, no letters, no watermark, no logo, no title.`,
+    `Vertical ${form}. Adults only, every person clearly over 21. No minors. No text, no letters, no watermark, no logo, no title.`,
+    "Design the image from this plot. Place, weather, costume, and objects must be the ones named below.",
+    "Do not use a generic candlelit bed, a default couple, or a pose that would fit any other book.",
+    `Composition: ${frameFor(input.title, COVER_FRAMES)}`,
     `Genre: ${categoryName(input.category)}.`,
-    `Story premise: ${plot}`,
-    scene ? `Key scene to depict: ${scene}` : "",
-    "Show one clear dramatic moment with readable characters, strong lighting, and environmental detail.",
-  ]
-    .filter(Boolean)
-    .join(" ");
+    `Premise: ${premise}`,
+    `The moment to draw: ${moment}`,
+  ].join("\n");
 }
 
 /** 用下标读取，避免 Next 在构建时把密钥写死成空字符串。 */

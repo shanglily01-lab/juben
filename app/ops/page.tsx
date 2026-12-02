@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { OpsFrame } from "@/components/OpsFrame";
 import { getAdminUser } from "@/lib/auth";
-import { listOpsWorks, opsOverview } from "@/lib/db";
+import { listOpsWorks, opsOverview, opsTraffic } from "@/lib/db";
 import { formatDateTime, kindLabel } from "@/lib/format";
 
 export const metadata: Metadata = { title: "后台" };
@@ -12,11 +12,12 @@ export default async function OpsHomePage() {
   const admin = await getAdminUser();
   if (!admin) redirect("/login?next=/ops");
   const stats = opsOverview();
+  const traffic = opsTraffic();
   const pending = listOpsWorks({ status: "pending", limit: 6 });
   const yuan = (stats.paidFen / 100).toFixed(2);
 
   return (
-    <OpsFrame current="home" title="后台" intro="管理用户投稿、审批上架、支付订单和浏览记录。">
+    <OpsFrame current="home" title="后台" intro="管理用户投稿、审批上架、支付订单、浏览记录和访问统计。">
       <div className="ops-stats">
         <a className="ops-stat" href="/ops/uploads">
           <strong>{stats.pending}</strong>
@@ -41,6 +42,10 @@ export default async function OpsHomePage() {
         <a className="ops-stat" href="/ops/views">
           <strong>{stats.views}</strong>
           <span>登录用户浏览</span>
+        </a>
+        <a className="ops-stat" href="/ops/traffic">
+          <strong>{traffic.todayPv}</strong>
+          <span>今日 PV · UV {traffic.todayUv}</span>
         </a>
       </div>
 

@@ -111,7 +111,7 @@ type CheckinRow = {
 };
 
 const globalDb = globalThis as unknown as { __moben?: DatabaseSync; __mobenSchema?: number };
-const SCHEMA = 21;
+const SCHEMA = 22;
 const ACTIVATION_MS = 24 * 60 * 60 * 1000;
 const RESEND_MS = 60 * 1000;
 
@@ -320,7 +320,18 @@ function migrate(db: DatabaseSync) {
     );
     CREATE INDEX IF NOT EXISTS idx_discussions_work ON discussions(work_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_discussions_recent ON discussions(id DESC);
+    CREATE TABLE IF NOT EXISTS page_visits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ip TEXT NOT NULL,
+      path TEXT NOT NULL,
+      user_id INTEGER,
+      day TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_page_visits_day ON page_visits(day, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_page_visits_ip ON page_visits(ip, created_at);
   `);
+  // SCHEMA 22：全站访问，供后台统计 PV、UV 和来访 IP。
   // SCHEMA 19：重新开放小说；不再清掉 novel 稿件。
   db.exec("UPDATE users SET username = '大黄叔' WHERE username = '墨本编辑室'");
   const editorNameTaken = db
@@ -1712,6 +1723,168 @@ export function listOpsLedger(filter: { q?: string; limit?: number } = {}) {
     username: row.username,
     delta: row.delta,
     reason: row.reason,
+    createdAt: row.created_at,
+  }));
+}
+
+export type OpsTraffic = {
+  todayPv: number;
+  todayUv: number;
+  weekPv: number;
+  weekUv: number;
+  totalPv: number;
+};
+
+export function opsTraffic(): OpsTraffic {
+  const today = shanghaiToday();
+  let weekStart = today;
+  for (let i = 0; i < 6; i += 1) weekStart = previousDay(weekStart);
+  const todayRow = one<{ pv: number; uv: number }>(
+    "SELECT COUNT(*) AS pv, COUNT(DISTINCT ip) AS uv FROM page_visits WHERE day = ?",
+    today,
+  );
+  const weekRow = one<{ pv: number; uv: number }>(
+    "SELECT COUNT(*) AS pv, COUNT(DISTINCT ip) AS uv FROM page_visits WHERE day >= ?",
+    weekStart,
+  );
+  const totalRow = one<{ pv: number }>("SELECT COUNT(*) AS pv FROM page_visits");
+  return {
+    todayPv: Number(todayRow?.pv) || 0,
+    todayUv: Number(todayRow?.uv) || 0,
+    weekPv: Number(weekRow?.pv) || 0,
+    weekUv: Number(weekRow?.uv) || 0,
+    totalPv: Number(totalRow?.pv) || 0,
+  };
+}
+
+export type OpsTrafficDay = { day: string; pv: number; uv: number };
+
+export function listOpsTrafficDays(limit = 30) {
+  const size = Math.min(Math.max(limit, 1), 90);
+  return many<{ day: string; pv: number; uv: number }>(
+    `SELECT day, COUNT(*) AS pv, COUNT(DISTINCT ip) AS uv
+     FROM page_visits
+     GROUP BY day
+     ORDER BY day DESC
+     LIMIT ${size}`,
+  ).map((row) => ({ day: row.day, pv: Number(row.pv) || 0, uv: Number(row.uv) || 0 }));
+}
+
+/** 记一次页面访问。同一 IP 同一路径两秒内不重复记，一分钟最多 60 次。 */
+export function recordPageVisit(input: { ip: string; path: string; userId?: number }) {
+  const ip = input.ip.trim().slice(0, 64);
+  const path = input.path.trim().slice(0, 180);
+  if (!ip || !path.startsWith("/")) return false;
+  const db = getDb();
+  const now = Date.now();
+  const burst = db
+    .prepare("SELECT COUNT(*) AS c FROM page_visits WHERE ip = ? AND created_at > ?")
+    .get(ip, new Date(now - 60_000).toISOString()) as { c: number } | undefined;
+  if ((Number(burst?.c) || 0) >= 60) return false;
+  const recent = db
+    .prepare("SELECT 1 AS ok FROM page_visits WHERE ip = ? AND path = ? AND created_at > ? LIMIT 1")
+    .get(ip, path, new Date(now - 2_000).toISOString());
+  if (recent) return false;
+  db.prepare(
+    "INSERT INTO page_visits (ip, path, user_id, day, created_at) VALUES (?, ?, ?, ?, ?)",
+  ).run(ip, path, input.userId && input.userId > 0 ? input.userId : null, shanghaiToday(), new Date(now).toISOString());
+  return true;
+}
+
+export type OpsVisitorIp = {
+  ip: string;
+  pv: number;
+  days: number;
+  lastPath: string;
+  username: string;
+  lastAt: string;
+};
+
+export function listOpsVisitorIps(filter: { q?: string; limit?: number } = {}) {
+  const where: string[] = ["1=1"];
+  const params: unknown[] = [];
+  const q = filter.q?.trim();
+  if (q) {
+    where.push(
+      `ip IN (
+         SELECT DISTINCT ip FROM page_visits
+         WHERE ip LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\'
+       )`,
+    );
+    const pattern = likePattern(q);
+    params.push(pattern, pattern);
+  }
+  const limit = Math.min(Math.max(filter.limit ?? 100, 1), 300);
+  return many<{
+    ip: string;
+    pv: number;
+    days: number;
+    last_path: string | null;
+    username: string | null;
+    last_at: string;
+  }>(
+    `SELECT ip,
+            COUNT(*) AS pv,
+            COUNT(DISTINCT day) AS days,
+            MAX(created_at) AS last_at,
+            (SELECT path FROM page_visits x WHERE x.ip = page_visits.ip ORDER BY x.id DESC LIMIT 1) AS last_path,
+            (SELECT u.username FROM page_visits x
+               LEFT JOIN users u ON u.id = x.user_id
+               WHERE x.ip = page_visits.ip AND x.user_id IS NOT NULL
+               ORDER BY x.id DESC LIMIT 1) AS username
+     FROM page_visits
+     WHERE ${where.join(" AND ")}
+     GROUP BY ip
+     ORDER BY last_at DESC
+     LIMIT ${limit}`,
+    ...params,
+  ).map((row) => ({
+    ip: row.ip,
+    pv: Number(row.pv) || 0,
+    days: Number(row.days) || 0,
+    lastPath: row.last_path || "",
+    username: row.username || "",
+    lastAt: row.last_at,
+  }));
+}
+
+export type OpsPageVisit = {
+  id: number;
+  ip: string;
+  path: string;
+  username: string;
+  createdAt: string;
+};
+
+export function listOpsPageVisits(filter: { q?: string; limit?: number } = {}) {
+  const where: string[] = ["1=1"];
+  const params: unknown[] = [];
+  const q = filter.q?.trim();
+  if (q) {
+    where.push("(v.ip LIKE ? ESCAPE '\\' OR v.path LIKE ? ESCAPE '\\' OR IFNULL(u.username, '') LIKE ? ESCAPE '\\')");
+    const pattern = likePattern(q);
+    params.push(pattern, pattern, pattern);
+  }
+  const limit = Math.min(Math.max(filter.limit ?? 150, 1), 300);
+  return many<{
+    id: number;
+    ip: string;
+    path: string;
+    username: string | null;
+    created_at: string;
+  }>(
+    `SELECT v.id, v.ip, v.path, u.username, v.created_at
+     FROM page_visits v
+     LEFT JOIN users u ON u.id = v.user_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY v.id DESC
+     LIMIT ${limit}`,
+    ...params,
+  ).map((row) => ({
+    id: row.id,
+    ip: row.ip,
+    path: row.path,
+    username: row.username || "",
     createdAt: row.created_at,
   }));
 }

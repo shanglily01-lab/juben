@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { insertPlateAfter, mergeContinuedMarkdown, pickPlateAnchors } from "@/lib/plates";
+import { insertPlateAfter, mergeContinuedMarkdown, pickPlateAnchors, platePrompt } from "@/lib/plates";
 
 const scene = "灯下她把酒盏递到他唇边，衣带还系着，门已经闩上。".repeat(3);
 
@@ -34,14 +34,38 @@ describe("续传与插图锚点", () => {
       scene,
     ].join("\n");
     const anchors = pickPlateAnchors(markdown);
-    expect(anchors).toEqual([intimate]);
+    expect(anchors.map((item) => item.text)).toEqual([intimate]);
+    expect(anchors[0]?.chapter).toContain("交合");
   });
 
   it("已有插图的香艳章节跳过，另一集仍然配", () => {
     const first = "她含住他的阴茎，乳尖抵着他的胸口，阴户已经湿了，他又往里抽插。".repeat(2);
     const second = "她再次含住他的阴茎，乳尖被他吮吸，阴户吞进了一次深入的抽插。".repeat(2);
     const markdown = ["## 第一集", "", first, "", "![场景](/user-plates/1/01.png)", "", "## 第二集", "", second].join("\n");
-    expect(pickPlateAnchors(markdown)).toEqual([second]);
+    expect(pickPlateAnchors(markdown).map((item) => item.text)).toEqual([second]);
+  });
+
+  it("插图提示用这一集的地点和衣着，不退回同一张床", () => {
+    const setting = "临安绸庄的机房里只点一盏灯，她身上还是石青褙子，机杼旁堆着缠枝莲纹的妆花缎。";
+    const intimate = "她含住他的阴茎，乳尖抵着他的胸口，阴户已经湿了，他又往里抽插。".repeat(2);
+    const markdown = ["## 第4集 · 夜织", "", setting, "", intimate].join("\n");
+    const anchor = pickPlateAnchors(markdown)[0];
+    expect(anchor?.setting).toContain("绸庄");
+    expect(anchor?.setting).toContain("褙子");
+    const prompt = platePrompt({
+      excerpt: anchor?.text ?? "",
+      chapter: anchor?.chapter ?? "",
+      setting: anchor?.setting ?? "",
+      kind: "novel",
+      title: "锦帐劫",
+      summary: "女掌柜在临安绸庄和仇家之子周旋。",
+      category: "history",
+      index: 1,
+    });
+    expect(prompt).toContain("绸庄");
+    expect(prompt).toContain("褙子");
+    expect(prompt).toContain("夜织");
+    expect(prompt).toContain("Do not replace the setting");
   });
 
   it("插图插在对应段落后面", () => {

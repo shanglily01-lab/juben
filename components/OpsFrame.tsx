@@ -5,6 +5,7 @@ const LINKS = [
   ["uploads", "/ops/uploads", "投稿审批"],
   ["payments", "/ops/payments", "支付"],
   ["views", "/ops/views", "浏览记录"],
+  ["traffic", "/ops/traffic", "访问统计"],
   ["users", "/ops/users", "用户"],
   ["works", "/ops/works", "全部稿件"],
 ] as const;

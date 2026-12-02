@@ -3,6 +3,7 @@ import { Literata, Plus_Jakarta_Sans } from "next/font/google";
 
 import { PwaRegister } from "@/components/PwaRegister";
 import { SiteChrome } from "@/components/SiteChrome";
+import { VisitBeacon } from "@/components/VisitBeacon";
 import { getCurrentUser } from "@/lib/auth";
 import "./globals.css";
 
@@ -55,6 +56,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           {children}
         </SiteChrome>
         <PwaRegister />
+        <VisitBeacon />
       </body>
     </html>
   );

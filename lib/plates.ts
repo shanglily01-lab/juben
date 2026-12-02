@@ -1,9 +1,32 @@
+import { categoryName } from "@/lib/categories";
+import { frameFor, intimateHits } from "@/lib/scene-brief";
 import type { Kind } from "@/lib/types";
 
 const INTIMATE = "阴茎|阴户|阴唇|阴蒂|乳尖|交合|抽插|插入|吮吸|含住";
 
-/** 每个写了身体细节的章节配一段。只写酒、衣、灯的章节不配。已有插图的章节跳过。 */
-export function pickPlateAnchors(markdown: string, limit = 8) {
+export type PlateAnchor = {
+  text: string;
+  chapter: string;
+  setting: string;
+};
+
+const PLATE_FRAMES = [
+  "Medium-wide shot: the chapter's room, clothes, and weather stay visible around the two adults.",
+  "Side view, so the named place and the pose can both be read.",
+  "Keep this chapter's prop or garment in frame while the action happens.",
+  "Show the furniture, light, and costume of this chapter before cropping in on the bodies.",
+];
+
+function chapterSetting(section: string, intimate: string) {
+  const setup = section
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter((part) => part && !part.startsWith("#") && !part.startsWith("!") && part !== intimate && intimateHits(part) === 0);
+  return setup.slice(0, 2).join("").replace(/\s+/g, " ").slice(0, 280);
+}
+
+/** 每个写了身体细节的章节配一段，并带上该集的地点和衣着。只写酒、衣、灯的章节不配。已有插图的章节跳过。 */
+export function pickPlateAnchors(markdown: string, limit = 8): PlateAnchor[] {
   const text = markdown.replace(/\r\n/g, "\n");
   const headings = [...text.matchAll(/^##\s+.+$/gm)];
   const sections = headings.length
@@ -14,7 +37,7 @@ export function pickPlateAnchors(markdown: string, limit = 8) {
       })
     : [text];
 
-  const picked: { text: string; at: number }[] = [];
+  const picked: { text: string; at: number; chapter: string; setting: string }[] = [];
   let cursor = 0;
   for (const section of sections) {
     const sectionAt = text.indexOf(section, cursor);
@@ -30,10 +53,14 @@ export function pickPlateAnchors(markdown: string, limit = 8) {
       const at = text.indexOf(body, sectionAt);
       if (!best || score > best.score) best = { text: body, score, at };
     }
-    if (best) picked.push(best);
+    if (!best) continue;
+    const chapter = section.split("\n").find((line) => /^##\s+/.test(line))?.replace(/^##\s+/, "").trim() ?? "";
+    picked.push({ ...best, chapter, setting: chapterSetting(section, best.text) });
     if (picked.length >= limit) break;
   }
-  return picked.sort((a, b) => a.at - b.at).map((item) => item.text);
+  return picked
+    .sort((a, b) => a.at - b.at)
+    .map((item) => ({ text: item.text, chapter: item.chapter, setting: item.setting }));
 }
 
 export function insertPlateAfter(markdown: string, anchor: string, image: string) {
@@ -54,14 +81,32 @@ export function mergeContinuedMarkdown(existing: string, addition: string) {
   return `${base}\n\n${extra}\n`;
 }
 
-export function platePrompt(excerpt: string, kind: Kind) {
-  const scene = excerpt.replace(/\s+/g, " ").slice(0, 360);
-  const form = kind === "novel" ? "literary novel scene illustration" : "cinematic drama still";
+export function platePrompt(input: {
+  excerpt: string;
+  chapter: string;
+  setting: string;
+  kind: Kind;
+  title: string;
+  summary: string;
+  category: string;
+  index: number;
+}) {
+  const moment = input.excerpt.replace(/\s+/g, " ").slice(0, 320);
+  const setting = input.setting.replace(/\s+/g, " ").slice(0, 280);
+  const form = input.kind === "novel" ? "novel scene illustration" : "drama still";
   return [
-    `Vertical ${form}, adults only, every person clearly over 21, no minors, no text, no letters, no watermark.`,
-    "Match the costume, room, and action in this moment.",
-    scene,
-  ].join(" ");
+    `Vertical ${form}. Adults only, every person clearly over 21. No minors. No text, no letters, no watermark.`,
+    "Illustrate this chapter, not a generic bedroom. Draw the place, costume, weather, and objects named below, then this moment's action.",
+    "Do not replace the setting with a canopy bed, candlelight, or a pose reused from another book.",
+    `Composition: ${frameFor(`${input.title}:${input.chapter}:${input.index}`, PLATE_FRAMES)}`,
+    `Book: ${input.title}. Genre: ${categoryName(input.category)}.`,
+    `Premise: ${input.summary.replace(/\s+/g, " ").slice(0, 160)}`,
+    input.chapter ? `Chapter: ${input.chapter}` : "",
+    setting ? `Place and costume in this chapter: ${setting}` : "",
+    `This moment: ${moment}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function imageExtension(bytes: Buffer) {

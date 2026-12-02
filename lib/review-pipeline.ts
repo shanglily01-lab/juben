@@ -103,11 +103,22 @@ export async function runWorkReview(workId: number) {
       let content = work.content;
       let index = 1;
       for (const anchor of anchors) {
-        const bytes = await generateSceneImage(platePrompt(anchor, work.kind));
+        const bytes = await generateSceneImage(
+          platePrompt({
+            excerpt: anchor.text,
+            chapter: anchor.chapter,
+            setting: anchor.setting,
+            kind: work.kind,
+            title: work.title,
+            summary: work.summary,
+            category: work.category,
+            index,
+          }),
+        );
         if (!bytes) continue;
         const name = `${String(index).padStart(2, "0")}.${imageExtension(bytes)}`;
         fs.writeFileSync(path.join(dir, name), bytes);
-        content = insertPlateAfter(content, anchor, `![场景](/user-plates/${work.id}/${name})`);
+        content = insertPlateAfter(content, anchor.text, `![场景](/user-plates/${work.id}/${name})`);
         index += 1;
         plates += 1;
       }

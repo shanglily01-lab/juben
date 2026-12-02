@@ -2196,6 +2196,12 @@ body:has(.app-paying) {
 .ops-record small {
   color: var(--ink-soft);
 }
+.ops-visit small {
+  word-break: break-all;
+}
+.ops-search {
+  margin: 22px 0 8px;
+}
 .ops-record {
   display: flex;
   align-items: center;

@@ -2,9 +2,11 @@
 /**
  * 批量写成人向小说。不在本地出图。
  *
- * 人物必须写明 21 岁以上。集数在 30～80 之间由脚本随机。
- * 题材由模型自己选，历史、现代、武侠、悬疑都可以。
- * 香艳集要写清酒、衣、眼神、半推半就，以及正面相拥、身后、坐怀里、侧身四种进入。
+ * 人物必须写明 21 岁以上。集数在 30～80 之间由脚本随机，每集至少 1000 字。
+ * 题材从历史、现代、武侠、悬疑等素材里自选，立意要新，主题是成人情色。
+ * 香艳集先写酒、衣、眼神和半推半就，再写动作、姿势和声音。
+ * 交合要写清阴茎、阴户、乳房，以及含、吃、吮。
+ * 四场分别写满：前面抱着进入、从后面进入、坐在怀里进入、侧身进入。
  *
  * 用法：
  *   npm run novels:batch
@@ -25,10 +27,10 @@ loadEnv(path.join(root, ".env"));
 const serverEnvState = loadEnv(serverEnv);
 
 const positions = [
-  { key: "front", label: "正面相拥进入" },
-  { key: "behind", label: "从身后进入" },
-  { key: "lap", label: "女子坐在他怀里进入" },
-  { key: "side", label: "侧身面对面进入" },
+  { key: "front", label: "前面抱着进入", mark: /抱|正面/ },
+  { key: "behind", label: "从后面进入", mark: /后面|身后/ },
+  { key: "lap", label: "坐在怀里进入", mark: /怀里/ },
+  { key: "side", label: "侧身进入", mark: /侧/ },
 ];
 
 const args = parseArgs(process.argv.slice(2));
@@ -58,15 +60,21 @@ const written = [];
 let previousTail = "";
 for (const episode of outline.episodes) {
   let body = "";
+  let gaps = [];
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    body = await writeEpisode(outline, episode, previousTail);
+    body = await writeEpisode(outline, episode, previousTail, gaps);
     const count = countCjk(body);
-    if (count >= 1000) break;
-    console.log(`  第 ${episode.n} 集只有 ${count} 字，重写（${attempt}/3）`);
+    gaps = missingIntimate(body, episode);
+    if (count >= 1000 && gaps.length === 0) break;
+    const reason = [
+      count < 1000 ? `只有 ${count} 字` : "",
+      gaps.length ? `缺 ${gaps.join("、")}` : "",
+    ].filter(Boolean).join("，");
+    console.log(`  第 ${episode.n} 集${reason}，重写（${attempt}/3）`);
     body = "";
   }
-  if (countCjk(body) < 1000) {
-    console.error(`第 ${episode.n} 集三次都不足 1000 字，停止。`);
+  if (countCjk(body) < 1000 || missingIntimate(body, episode).length > 0) {
+    console.error(`第 ${episode.n} 集三次仍未写满 1000 字或香艳细节，停止。`);
     process.exit(1);
   }
   written.push({ ...episode, body });
@@ -112,12 +120,12 @@ async function createOutline(count) {
     {
       role: "user",
       content: [
-        "自己选一个题材写成人情色小说大纲。历史、现代、武侠、悬疑都可以，立意要新，不要套著名故事的原班人马。",
-        `共 ${count} 集。`,
+        "自己选一个题材写成人情色小说大纲。素材可以是历史、现代、武侠、悬疑等，立意要新，不要套著名故事的原班人马。主题是成人情色，情节为情欲服务。",
+        `共 ${count} 集。每集都要能写成 1000 字以上。`,
         "JSON 字段：title，summary（80字内），setting（你选定的时代、地点、衣着），woman{name,age}，man{name,age}，episodes。",
         "episodes 每项：n，title，beat（这一集发生什么），sensual（布尔），position（可空）。",
-        `这几集必须 sensual=true，并分别承担一个姿势：${slots.map((slot) => `第${slot.n}集=${slot.label}`).join("；")}。`,
-        "其余集推进人物和关系，不要集集都是床戏。每集 beat 要能展开成 1000 字以上。",
+        `这几集必须 sensual=true，并分别承担一个姿势，细节要够写满一整场：${slots.map((slot) => `第${slot.n}集=${slot.label}`).join("；")}。`,
+        "香艳集的 beat 要留下酒、宽衣、眼神和半推半就的过程，再进入指定姿势。其余集推进人物和关系，不要集集都是床戏。",
       ].join("\n"),
     },
   ]);
@@ -141,21 +149,23 @@ async function createOutline(count) {
   return data;
 }
 
-async function writeEpisode(book, episode, previousTail) {
+async function writeEpisode(book, episode, previousTail, gaps) {
   const intimate = episode.sensual
     ? [
-        "这一集是香艳场，必须写满这些层次，不能跳过，不能用隐语代替身体：",
-        "1. 先写酒、衣服的层次和触感、眼神，以及半推半就，要细。",
-        "2. 然后才进入交合。写清动作、姿势、喘息和出声。",
-        "3. 点名身体：阴茎、阴户、阴唇、乳房、乳尖，以及含、吮。",
-        `4. 这一集的进入方式是「${episode.position || "由这一集的情节决定"}」，过程要慢，写清楚谁的手在哪、身体怎么摆、进到哪里。`,
+        "这一集是香艳场。下面每一层都要写成看得见的细节，不能跳过，不能用隐语代替身体：",
+        "1. 先写酒：谁斟、酒气和温度。再写衣服的层次、布料和解开的手感。再写眼神停在哪里。再写半推半就：推是害羞和停顿，就之前两个人都已经愿意。要细、要慢。",
+        "2. 然后才写交合。动作要连续：谁的手在哪、身体怎么摆、进到哪里、怎么抽送。男女的姿势不能只点名，要写清重量、深浅和停顿。",
+        "3. 声音要详尽：喘息、出声、哼叫，以及肉体和水声。不要只用“一声呻吟”带过。",
+        "4. 身体必须直接写出这些词，并写它们当下的状态：阴茎、阴户、阴唇、乳房、乳尖。还要写含、吃、吮，嘴落在哪里、含到哪里、吮出什么声音。",
+        `5. ${poseBrief(episode.position)}`,
         "两个人都是愿意的成年人。不要写未成年，不要写强迫。",
-      ].join("\n")
+        gaps?.length ? `上一稿漏了：${gaps.join("、")}。这一稿必须补上。` : "",
+      ].filter(Boolean).join("\n")
     : "这一集以情节和人物为主。可以有欲念和余温，但不要再铺一整场床戏。";
   const raw = await chat([
     {
       role: "system",
-      content: "你是成人小说作者。只写这一集正文，不要写标题，不要写解说。角色都是已经写明年龄的成年人。",
+      content: "你是成人情色小说作者。只写这一集正文，不要写标题，不要写解说。角色都是已经写明年龄的成年人。香艳场要细腻、详尽，直接写身体、动作、姿势和声音。",
     },
     {
       role: "user",
@@ -171,6 +181,36 @@ async function writeEpisode(book, episode, previousTail) {
     },
   ]);
   return raw.replace(/^```[\s\S]*?\n/, "").replace(/```$/, "").trim();
+}
+
+function poseBrief(position) {
+  const detail = {
+    "前面抱着进入": "这一集的姿势是前面抱着进入，也就是面对面抱着插入。写清她的腿盘在哪里，他的手臂托在哪里，胸口如何相贴。阴茎从正面进入阴户，进多少、停在哪里、怎么抽送，都要看见。",
+    "从后面进入": "这一集的姿势是从后面进入。写清谁背对谁，腰、臀和膝怎么摆，他的手按在腰上还是握住乳房。阴茎从后方进入阴户，进出的深浅、相贴的声音要写清。",
+    "坐在怀里进入": "这一集的姿势是女子坐在他怀里进入。写清她如何跨坐、手扶在哪里、自己往下坐到什么程度，他的手臂如何托着她。乳房在他眼前，要写含和吮。阴茎被她坐进阴户，起落和床榻的响声要写清。",
+    "侧身进入": "这一集的姿势是侧身进入。两人侧躺面对面，写清哪条腿抬起、手臂从哪里揽住。阴茎从侧面进入阴户，贴着的呼吸、细碎的声音和进到哪里要写清。",
+  };
+  return detail[position] || "进入方式由这一集的情节决定，但姿势必须写清谁的手在哪、身体怎么摆、进到哪里。";
+}
+
+function missingIntimate(body, episode) {
+  if (!episode.sensual) return [];
+  const text = String(body || "");
+  const pose = positions.find((item) => item.label === episode.position);
+  const checks = [
+    ["酒", /酒/],
+    ["衣", /衣/],
+    ["眼神", /眼神|目光/],
+    ["半推半就", /半推半就/],
+    ["阴茎", /阴茎/],
+    ["阴户", /阴户/],
+    ["乳房", /乳房/],
+    ["含或吃", /含|吃/],
+    ["吮", /吮/],
+    ["声音", /喘|叫|哼|啊/],
+    [episode.position || "姿势", pose?.mark || /进入/],
+  ];
+  return checks.filter(([, pattern]) => !pattern.test(text)).map(([name]) => name);
 }
 
 function positionSlots(count) {
