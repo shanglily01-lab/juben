@@ -1,10 +1,17 @@
 import { listOpsWorks } from "../lib/db";
 import { runWorkReview } from "../lib/review-pipeline";
 
-const only = Number(process.argv[2] || "");
+const arg = process.argv[2] || "";
+const only = Number(arg);
 const ids = Number.isInteger(only) && only > 0
   ? [only]
-  : listOpsWorks({ status: "pending", limit: 40 }).map((work) => work.id);
+  : listOpsWorks({
+      status: "pending",
+      kind: arg === "novels" ? "novel" : undefined,
+      limit: 500,
+    })
+      .filter((work) => (arg === "novels" ? work.score <= 0 : true))
+      .map((work) => work.id);
 
 if (ids.length === 0) {
   console.log("没有待审稿件。");

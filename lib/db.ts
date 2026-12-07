@@ -713,12 +713,16 @@ export function listByAuthor(authorId: number) {
 }
 
 /** 站长后台：全部稿件（含未上架），按时间倒序。 */
-export function listOpsWorks(filter: { q?: string; status?: string; limit?: number } = {}) {
+export function listOpsWorks(filter: { q?: string; status?: string; kind?: string; limit?: number } = {}) {
   const where: string[] = ["1=1"];
   const params: unknown[] = [];
   if (filter.status === "published" || filter.status === "pending" || filter.status === "rejected") {
     where.push("w.status = ?");
     params.push(filter.status);
+  }
+  if (filter.kind === "script" || filter.kind === "novel") {
+    where.push("w.kind = ?");
+    params.push(filter.kind);
   }
   const q = filter.q?.trim();
   if (q) {
@@ -728,7 +732,7 @@ export function listOpsWorks(filter: { q?: string; status?: string; limit?: numb
     const pattern = `%${q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
     params.push(pattern, pattern, pattern);
   }
-  const limit = Math.min(Math.max(filter.limit ?? 80, 1), 200);
+  const limit = Math.min(Math.max(filter.limit ?? 80, 1), 500);
   return many<WorkRow>(
     `${WORK_CARD} WHERE ${where.join(" AND ")} ORDER BY w.created_at DESC, w.id DESC LIMIT ${limit}`,
     ...params,

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { OpsFrame } from "@/components/OpsFrame";
+import { ReviewPendingNovels } from "@/components/ReviewPendingNovels";
 import { adminDecideFormAction } from "@/lib/actions";
 import { getAdminUser } from "@/lib/auth";
 import { listOpsWorks } from "@/lib/db";
@@ -20,16 +21,20 @@ export default async function OpsUploadsPage({
   const status = params.status || "pending";
   const q = params.q || "";
   const items = listOpsWorks({ q, status, limit: 120 });
+  const pendingNovels = listOpsWorks({ status: "pending", kind: "novel", limit: 500 })
+    .filter((work) => work.score <= 0)
+    .map((work) => ({ id: work.id, title: work.title }));
   const back = `/ops/uploads?status=${encodeURIComponent(status)}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
 
   return (
     <OpsFrame
       current="uploads"
       title="投稿审批"
-      intro="用户提交的稿在这里上架或退回。还没有分数的，先打开作品跑「审核：评分、封面、插图」。"
+      intro="待审小说可以一次跑完评分、封面和插图。跑完仍待审，确认后再上架或退回。"
     >
       {params.ok === "1" ? <p className="note">审批已保存。</p> : null}
       {params.error ? <p className="alert">{params.error}</p> : null}
+      <ReviewPendingNovels novels={pendingNovels} />
 
       <form className="form desk-search" action="/ops/uploads" method="get">
         <label>
