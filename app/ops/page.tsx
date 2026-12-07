@@ -15,7 +15,7 @@ export default async function OpsHomePage() {
   const stats = opsOverview();
   const traffic = opsTraffic();
   const pending = listOpsWorks({ status: "pending", limit: 6 });
-  const pendingNovels = listOpsWorks({ status: "pending", kind: "novel", limit: 500 }).map((work) => ({
+  const pendingNovels = listOpsWorks({ status: "pending", limit: 500 }).map((work) => ({
     id: work.id,
     title: work.title,
   }));

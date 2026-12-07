@@ -13,6 +13,7 @@ export type ReviewJob = {
   score?: number;
   grade?: string;
   plates?: number;
+  status?: "published" | "rejected" | "pending";
 };
 
 const jobs: ReviewJob[] = [];
@@ -36,7 +37,7 @@ export function enqueueReviews(workIds: number[]) {
       continue;
     }
     const work = getWorkDetail(id);
-    if (!work || work.kind !== "novel" || work.status !== "pending") continue;
+    if (!work || (work.kind !== "novel" && work.kind !== "script") || work.status !== "pending") continue;
     const previous = jobs.findIndex((job) => job.id === id);
     const job: ReviewJob = { id, title: work.title, state: "wait" };
     if (previous >= 0) jobs.splice(previous, 1, job);
@@ -62,6 +63,7 @@ async function pump() {
           job.score = result.score;
           job.grade = result.grade;
           job.plates = result.plates;
+          job.status = result.status === "rejected" ? "rejected" : "published";
           job.error = undefined;
         } else {
           job.state = "fail";
@@ -76,6 +78,8 @@ async function pump() {
         revalidatePath("/ops");
         revalidatePath("/ops/uploads");
         revalidatePath("/ops/works");
+        revalidatePath("/");
+        revalidatePath("/browse");
       } catch {
         /* 后台任务离开请求后，刷新失败不影响下一本 */
       }

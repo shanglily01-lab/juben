@@ -491,7 +491,7 @@ export async function adminReplaceContentAction(_prev: ActionState, formData: Fo
   redirect(`/works/${workId}?replaced=1`);
 }
 
-/** 管理员：打分，并按正文生成封面和插图。达到分数后仍待审，不自动上架。 */
+/** 管理员：打分并生成封面、插图。通过则上架，未过则退回。 */
 export async function adminReviewPipelineAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const admin = await getAdminUser();
   if (!admin) return { error: "需要管理员账号" };

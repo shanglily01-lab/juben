@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const single = body.workId == null ? [] : [body.workId];
   const queued = enqueueReviews([...fromList, ...single]);
   if (queued.length === 0) {
-    return NextResponse.json({ ok: false, error: "没有可审核的待审小说" }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "没有可审核的待审稿" }, { status: 400 });
   }
   return NextResponse.json({ ok: true, queued, ...reviewQueueSnapshot() });
 }

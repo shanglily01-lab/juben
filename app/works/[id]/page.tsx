@@ -131,7 +131,7 @@ export default async function WorkPage({
               <p className="note">正文已换成新上传的版本。评分、价格和购买记录都还在。</p>
             ) : null}
             {query.reviewed === "1" && isAdmin ? (
-              <p className="note">审核已跑完：分数、封面和插图已写入。待审稿不会自动上架，确认后再保存状态。</p>
+              <p className="note">审核已跑完。通过的已上架，未过的已退回。</p>
             ) : null}
             {showBuy ? (
               <WorkPurchase

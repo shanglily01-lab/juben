@@ -21,7 +21,7 @@ export default async function OpsUploadsPage({
   const status = params.status || "pending";
   const q = params.q || "";
   const items = listOpsWorks({ q, status, limit: 120 });
-  const pendingNovels = listOpsWorks({ status: "pending", kind: "novel", limit: 500 }).map((work) => ({
+  const pendingNovels = listOpsWorks({ status: "pending", limit: 500 }).map((work) => ({
     id: work.id,
     title: work.title,
   }));
@@ -31,7 +31,7 @@ export default async function OpsUploadsPage({
     <OpsFrame
       current="uploads"
       title="投稿审批"
-      intro="待审小说可以一次跑完评分、封面和插图。跑完仍待审，确认后再上架或退回。"
+      intro="待审的小说和剧本可以一次审完。通过的改为已上架，未过的改为未过审。"
     >
       {params.ok === "1" ? <p className="note">审批已保存。</p> : null}
       {params.error ? <p className="alert">{params.error}</p> : null}
