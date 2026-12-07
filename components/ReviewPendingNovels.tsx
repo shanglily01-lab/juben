@@ -11,10 +11,10 @@ export function ReviewPendingNovels({ novels }: { novels: Novel[] }) {
   const [done, setDone] = useState(0);
   const [lines, setLines] = useState<string[]>([]);
 
-  if (novels.length === 0) return null;
+  const empty = novels.length === 0;
 
   async function reviewAll() {
-    if (running) return;
+    if (running || empty) return;
     setRunning(true);
     setDone(0);
     const next: string[] = [];
@@ -46,8 +46,8 @@ export function ReviewPendingNovels({ novels }: { novels: Novel[] }) {
 
   return (
     <div className="ops-review-batch">
-      <button className="btn solid" type="button" disabled={running} onClick={reviewAll}>
-        {running ? `审核中 ${done}/${novels.length}` : `一键审核 ${novels.length} 部待审小说`}
+      <button className="btn solid" type="button" disabled={running || empty} onClick={reviewAll}>
+        {empty ? "一键审核待审小说" : running ? `审核中 ${done}/${novels.length}` : `一键审核 ${novels.length} 部待审小说`}
       </button>
       {lines.length > 0 ? (
         <ul className="ops-review-log">
@@ -56,7 +56,11 @@ export function ReviewPendingNovels({ novels }: { novels: Novel[] }) {
           ))}
         </ul>
       ) : (
-        <p className="hint">只处理还没有分数的待审小说。一部一部打分、出封面和插图，完了仍待审，由你决定上架。</p>
+        <p className="hint">
+          {empty
+            ? "当前没有待审小说。有待审小说时，这个按钮会一次打分、出封面和插图，完了仍待审。"
+            : "待审小说都会列入，不论有没有分数。一部一部打分、出封面和插图，完了仍待审，由你决定上架。"}
+        </p>
       )}
     </div>
   );

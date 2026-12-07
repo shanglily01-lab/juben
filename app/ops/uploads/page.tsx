@@ -21,9 +21,10 @@ export default async function OpsUploadsPage({
   const status = params.status || "pending";
   const q = params.q || "";
   const items = listOpsWorks({ q, status, limit: 120 });
-  const pendingNovels = listOpsWorks({ status: "pending", kind: "novel", limit: 500 })
-    .filter((work) => work.score <= 0)
-    .map((work) => ({ id: work.id, title: work.title }));
+  const pendingNovels = listOpsWorks({ status: "pending", kind: "novel", limit: 500 }).map((work) => ({
+    id: work.id,
+    title: work.title,
+  }));
   const back = `/ops/uploads?status=${encodeURIComponent(status)}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
 
   return (

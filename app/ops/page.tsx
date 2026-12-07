@@ -15,9 +15,10 @@ export default async function OpsHomePage() {
   const stats = opsOverview();
   const traffic = opsTraffic();
   const pending = listOpsWorks({ status: "pending", limit: 6 });
-  const pendingNovels = listOpsWorks({ status: "pending", kind: "novel", limit: 500 })
-    .filter((work) => work.score <= 0)
-    .map((work) => ({ id: work.id, title: work.title }));
+  const pendingNovels = listOpsWorks({ status: "pending", kind: "novel", limit: 500 }).map((work) => ({
+    id: work.id,
+    title: work.title,
+  }));
   const yuan = (stats.paidFen / 100).toFixed(2);
 
   return (

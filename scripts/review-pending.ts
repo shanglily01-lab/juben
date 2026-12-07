@@ -10,7 +10,6 @@ const ids = Number.isInteger(only) && only > 0
       kind: arg === "novels" ? "novel" : undefined,
       limit: 500,
     })
-      .filter((work) => (arg === "novels" ? work.score <= 0 : true))
       .map((work) => work.id);
 
 if (ids.length === 0) {
