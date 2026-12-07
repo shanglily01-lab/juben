@@ -5,6 +5,23 @@ import { useState } from "react";
 
 type Novel = { id: number; title: string };
 
+type Job = {
+  id: number;
+  title: string;
+  state: "wait" | "run" | "done" | "fail";
+  error?: string;
+  score?: number;
+  grade?: string;
+  plates?: number;
+};
+
+function lineFor(job: Job) {
+  if (job.state === "run") return `正在审核《${job.title}》，后面的会接着审`;
+  if (job.state === "wait") return `《${job.title}》排队中`;
+  if (job.state === "fail") return `《${job.title}》没有完成：${job.error || "审核中断"}`;
+  return `《${job.title}》${Number(job.score).toFixed(1)} 分 · ${job.grade} · 插图 ${job.plates ?? 0}`;
+}
+
 export function ReviewPendingNovels({ novels }: { novels: Novel[] }) {
   const router = useRouter();
   const [running, setRunning] = useState(false);
@@ -15,30 +32,42 @@ export function ReviewPendingNovels({ novels }: { novels: Novel[] }) {
 
   async function reviewAll() {
     if (running || empty) return;
+    const ids = novels.map((novel) => novel.id);
     setRunning(true);
     setDone(0);
-    const next: string[] = [];
-    setLines([`开始审核 ${novels.length} 部`]);
-    for (let index = 0; index < novels.length; index += 1) {
-      const novel = novels[index];
-      setLines([`正在审核 ${index + 1}/${novels.length} 《${novel.title}》`, ...next]);
-      try {
-        const response = await fetch("/api/ops/review", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ workId: novel.id }),
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.ok) {
-          next.unshift(`《${novel.title}》没有完成：${data.error || response.status}`);
-        } else {
-          next.unshift(`《${data.title || novel.title}》${Number(data.score).toFixed(1)} 分 · ${data.grade} · 插图 ${data.plates ?? 0}`);
-        }
-      } catch (error) {
-        next.unshift(`《${novel.title}》没有完成：${error instanceof Error ? error.message : "网络中断"}`);
+    setLines([`已交给服务器，共 ${ids.length} 部。关掉页面也会继续审。`]);
+    try {
+      const response = await fetch("/api/ops/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workIds: ids }),
+      });
+      const started = await response.json().catch(() => ({}));
+      if (!response.ok || !started.ok) {
+        setLines([started.error || "没有开始审核"]);
+        setRunning(false);
+        return;
       }
-      setDone(index + 1);
-      setLines([`已处理 ${index + 1}/${novels.length}`, ...next]);
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const status = await fetch("/api/ops/review");
+        const data = await status.json().catch(() => ({}));
+        const jobs = ((data.jobs || []) as Job[]).filter((job) => ids.includes(job.id));
+        const finished = jobs.filter((job) => job.state === "done" || job.state === "fail");
+        setDone(finished.length);
+        setLines(jobs.map(lineFor));
+        if (!status.ok || !data.ok) {
+          setLines((current) => [`进度暂时读不到：${data.error || status.status}`, ...current]);
+          continue;
+        }
+        if (jobs.length === 0) {
+          setLines(["服务器上没有这批任务。"]);
+          break;
+        }
+        if (finished.length === jobs.length) break;
+      }
+    } catch (error) {
+      setLines([error instanceof Error ? error.message : "网络中断。服务器若已接单，会继续审完。"]);
     }
     setRunning(false);
     router.refresh();
@@ -58,8 +87,8 @@ export function ReviewPendingNovels({ novels }: { novels: Novel[] }) {
       ) : (
         <p className="hint">
           {empty
-            ? "当前没有待审小说。有待审小说时，这个按钮会一次打分、出封面和插图，完了仍待审。"
-            : "待审小说都会列入，不论有没有分数。一部一部打分、出封面和插图，完了仍待审，由你决定上架。"}
+            ? "当前没有待审小说。"
+            : "点一次会把待审小说全部排上队。每一本都打分、出封面和插图，审完仍待审。"}
         </p>
       )}
     </div>
